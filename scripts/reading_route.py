@@ -17,6 +17,9 @@ VERSION = 1
 MAX_ROUTE_CHARS = 90000
 MAX_SECTIONS, MAX_CONCEPTS, MAX_LINKS = 6, 16, 40
 CONCEPT_KINDS = {'prerequisite': '前置', 'core': '核心', 'method': '方法', 'evidence': '证据', 'result': '结论'}
+# Document-level memory (L1): the four questions a paper-level card answers. Each
+# is produced in the same paid planning call and must cite the chunks it rests on.
+DOCUMENT_FIELDS = {'question': '研究问题', 'methods': '方法', 'findings': '结论', 'limitations': '局限'}
 LINK_TYPES = {'prerequisite': '前置', 'part-of': '组成', 'leads-to': '导出',
               'contrasts': '对比', 'supports': '支持', 'applies': '应用'}
 
@@ -35,10 +38,16 @@ def prompt(item, chunks, coverage):
         "不要套用通用模板，不要用“研究背景、研究方法、实验结果”这类任何论文都能用的标题。\n"
         "输出严格 JSON 对象：\n"
         '{"thesis":"本文核心主张，一句话","type":"理论|实验|观测|仿真|方法与仪器|综述|其他","prerequisites":"读者需要的基础",'
+        '"document":{"question":{"text":"本文要回答的核心研究问题","sourceIds":["P0001C001"]},'
+        '"methods":{"text":"关键方法与技术路线","sourceIds":["P0001C001"]},'
+        '"findings":{"text":"主要结果与结论","sourceIds":["P0001C001"]},'
+        '"limitations":{"text":"适用条件与局限","sourceIds":["P0001C001"]}},'
         '"sections":[{"title":"具体标题","goal":"读完本节能回答的一个具体问题","why":"为什么理解本文必须有这一节","pages":[1,2],"concepts":["c1"]}],'
         '"concepts":[{"id":"c1","term":"论文中的英文术语","aliases":["缩写或同义词"],"zh":"中文译名",'
         '"kind":"prerequisite|core|method|evidence|result","gloss":"一句话解释","role":"在本文中的作用","sourceIds":["P0001C001"]}],'
         '"links":[{"source":"c1","target":"c2","type":"prerequisite|part-of|leads-to|contrasts|supports|applies","fact":"一句话说明两者在本文中的关系"}]}\n'
+        "document 是这篇论文的文档级记忆卡片：question/methods/findings/limitations 各写一句到一段（不超过 400 字），"
+        "概括本文真正的问题、方法、结论与局限，并各自用 sourceIds 指向支撑它的原文片段；只写本文给出的内容，不编造。\n"
         "sections 给 3–6 节，按建议阅读顺序排列，合起来是理解本文的完整路径；pages 填该节对应的 PDF 页序，concepts 填该节要讲清的概念 id。\n"
         "concepts 给 5–14 个，每个概念必须用 sourceIds 指向实际定义或使用它的片段。kind 的含义："
         "prerequisite 是读懂本文所需的预备知识，core 是本文的核心概念或问题，method 是方法与关键步骤，"
@@ -62,6 +71,23 @@ def _text(value, limit):
 
 def _ids(raw):
     return [i for i in raw if isinstance(i, str)] if isinstance(raw, list) else []
+
+
+def _document_field(raw, lookup, notices, label):
+    """One L1 card field: keep the text, anchor it to real chunks, flag what cannot be located."""
+    if isinstance(raw, str):
+        raw = {"text": raw}
+    if not isinstance(raw, dict):
+        return None
+    text = _text(raw.get("text"), 400)
+    if not text:
+        return None
+    offered = _ids(raw.get("sourceIds"))
+    valid = [i for i in dict.fromkeys(offered) if i in lookup]
+    if len(valid) != len(set(offered)):
+        notices.append(f"文档卡片“{label}”缺少可定位的原文片段，已保留并标记待核对。")
+    return {"text": text, "sourceIds": valid, "pages": sorted({lookup[i]["page"] for i in valid}),
+            "unverified": not valid}
 
 
 def normalize(value, chunks):
@@ -130,8 +156,15 @@ def normalize(value, chunks):
     dropped = len(links_in) - len(links)
     if dropped > 0:
         notices.append(f"{dropped} 条关系指向了不存在的概念，已略去。")
+    raw_document = value.get("document") if isinstance(value.get("document"), dict) else {}
+    document = {}
+    for field, label in DOCUMENT_FIELDS.items():
+        parsed = _document_field(raw_document.get(field), lookup, notices, label)
+        if parsed:
+            document[field] = parsed
     return {"thesis": _text(value.get("thesis"), 400), "type": _text(value.get("type"), 40),
-            "prerequisites": _text(value.get("prerequisites"), 600), "sections": sections, "concepts": concepts,
+            "prerequisites": _text(value.get("prerequisites"), 600), "document": document,
+            "sections": sections, "concepts": concepts,
             "links": links, "notices": list(dict.fromkeys(notices))}
 
 

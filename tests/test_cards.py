@@ -33,6 +33,22 @@ class CardTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cards.create(Path(directory), {'content': '   '})
 
+    def test_card_anchor_levels_and_old_card_readable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            anchored = cards.create(root, {'content': '摘录', 'anchor': {
+                'page': 3, 'chunkIds': ['P0003C001', 'BAD'], 'attachmentKey': '3T77ESWX'}}, {'key': 'PAPER'})
+            self.assertEqual(anchored['anchor']['chunkIds'], ['P0003C001'])  # invalid id dropped
+            self.assertEqual(anchored['anchor']['page'], 3)
+            self.assertEqual(cards.anchor_level(anchored), 'chunk')
+            self.assertEqual(cards.listing(root)['cards'][0]['anchorLevel'], 'chunk')
+            page_card = cards.create(root, {'content': '页级', 'anchor': {'page': 5}})
+            self.assertEqual(cards.anchor_level(page_card), 'page')
+            old = cards.create(root, {'content': '仅论文级'}, {'key': 'PAPER'})
+            self.assertIsNone(old['anchor'])
+            self.assertEqual(cards.anchor_level(old), 'paper')
+            self.assertEqual(cards.load(root, old['id'])['content'], '仅论文级')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -39,6 +39,8 @@ def load(directory: Path, card_id: str) -> dict:
                 or (value.get("conversation", []) is not None and not isinstance(value.get("conversation", []), list))
                 or (value.get("paper") is not None and not isinstance(value["paper"], dict))):
             raise ValueError("卡片文件格式异常；请保留原文件")
+        if value.get("anchor") is not None and not isinstance(value["anchor"], dict):
+            raise ValueError("卡片文件格式异常；请保留原文件")
         return value
 
 
@@ -51,6 +53,35 @@ def _write(directory: Path, value: dict) -> dict:
     return value
 
 
+def _clean_anchor(raw) -> dict | None:
+    """Where in the PDF a card was captured: page + selected chunk IDs.
+
+    Optional by design — older cards carry only paper metadata and stay readable
+    as paper-level notes. Chunk IDs use the deterministic P####C### form so the
+    excerpt can be traced back to the exact source fragment (L0).
+    """
+    if not isinstance(raw, dict):
+        return None
+    page = raw.get("page")
+    page = page if type(page) is int and 1 <= page <= 2000 else None
+    offered = raw.get("chunkIds")
+    chunk_ids = list(dict.fromkeys(c for c in offered if isinstance(c, str) and re.fullmatch(r"P\d{4}C\d{3}", c)))[:50] if isinstance(offered, list) else []
+    attachment = raw.get("attachmentKey")
+    attachment = attachment if isinstance(attachment, str) and re.fullmatch(r"[A-Z0-9]{8}", attachment) else ""
+    if page is None and not chunk_ids and not attachment:
+        return None
+    return {"page": page, "chunkIds": chunk_ids, "attachmentKey": attachment}
+
+
+def anchor_level(value: dict) -> str:
+    anchor = value.get("anchor") or {}
+    if anchor.get("chunkIds"):
+        return "chunk"
+    if anchor.get("page") is not None:
+        return "page"
+    return "paper"
+
+
 def listing(directory: Path) -> dict:
     with LOCK:
         cards, unreadable = [], 0
@@ -59,7 +90,8 @@ def listing(directory: Path) -> dict:
                 value = load(directory, path.stem)
                 cards.append({"id": value["id"], "title": value["title"], "excerpt": value["content"][:180],
                               "summary": str(value.get("summary", ""))[:240],
-                              "paper": value.get("paper"), "source": value.get("source", ""),
+                              "paper": value.get("paper"), "anchor": value.get("anchor"),
+                              "anchorLevel": anchor_level(value), "source": value.get("source", ""),
                               "createdAt": value["createdAt"], "updatedAt": value["updatedAt"]})
             except (ValueError, KeyError, TypeError, OSError):
                 unreadable += 1
@@ -81,7 +113,8 @@ def create(directory: Path, payload: dict, paper: dict | None = None) -> dict:
     now = datetime.now(timezone.utc).isoformat()
     metadata = {key: paper.get(key, "") for key in ("key", "title", "creators", "date", "publicationTitle", "doi")} if paper else None
     value = {"id": uuid.uuid4().hex, "title": title.strip(), "content": content.strip(), "summary": "", "conversation": [],
-             "paper": metadata, "source": str(payload.get("source", "")).strip()[:500],
+             "paper": metadata, "anchor": _clean_anchor(payload.get("anchor")),
+             "source": str(payload.get("source", "")).strip()[:500],
              "createdAt": now, "updatedAt": now}
     with LOCK:
         return _write(directory, value)

@@ -39,6 +39,7 @@ import term_reading
 import figure_reading
 import lessons
 import memory_graph
+import memory_layers
 import request_jobs
 import cards
 import discovery
