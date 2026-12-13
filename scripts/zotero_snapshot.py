@@ -2,11 +2,19 @@
 from contextlib import contextmanager
 import hashlib
 from pathlib import Path
+import shutil
 import sqlite3
 import tempfile
+import threading
 
 
 BUSY_MESSAGE = "Zotero 数据库正在变化或维护，暂未取得可验证的副本，请稍后刷新文献库。"
+
+# A verified copy is reused while the live database signature is unchanged, so
+# idle polling and the several connects inside one request do not re-copy the
+# whole library. Any change to db/wal/journal mtime or size forces re-verification.
+_cache_lock = threading.Lock()
+_cache: dict = {"sig": None, "path": None, "dir": None}
 
 
 def _signature(paths):
@@ -48,22 +56,46 @@ def _copy_stable(source, target):
         raise RuntimeError(BUSY_MESSAGE)
 
 
+def _open_verified(path):
+    conn = sqlite3.connect(path, timeout=0.5)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA query_only=ON")
+    return conn
+
+
 @contextmanager
 def connect_snapshot(source):
-    """Include committed WAL content, validate, query only, then remove the copy.
+    """Include committed WAL content, validate, query only, then keep or remove.
 
     A filesystem copy is not SQLite's transactional backup API. Reject detected
     concurrent changes and invalid copies; never bypass locks on the live DB.
+    While the live signature is unchanged the verified copy is reused (opened
+    read-only-query) instead of re-copying; a changed signature re-verifies.
     """
-    with tempfile.TemporaryDirectory(prefix="literature-zotero-") as directory:
+    source = Path(source)
+    paths = [source, Path(str(source) + "-wal"), Path(str(source) + "-journal")]
+    sig = _signature(paths)
+    with _cache_lock:
+        cached = _cache["path"]
+        if cached is not None and _cache["sig"] == sig and cached.exists():
+            conn = _open_verified(cached)
+            try:
+                yield conn
+            finally:
+                conn.close()
+            return
+        if _cache["dir"] is not None:
+            shutil.rmtree(_cache["dir"], ignore_errors=True)
+            _cache.update(sig=None, path=None, dir=None)
+        directory = Path(tempfile.mkdtemp(prefix="literature-zotero-"))
         conn = None
         for attempt in range(3):
             # Each retry has its own directory, avoiding leftover recovered WAL.
-            folder = Path(directory) / str(attempt)
+            folder = directory / str(attempt)
             folder.mkdir()
             target = folder / "library.sqlite"
             try:
-                _copy_stable(Path(source), target)
+                _copy_stable(source, target)
                 # Writable *temporary* copy permits normal SQLite WAL recovery.
                 conn = sqlite3.connect(target, timeout=0.5)
                 conn.row_factory = sqlite3.Row
@@ -76,8 +108,10 @@ def connect_snapshot(source):
                     conn.close()
                     conn = None
                 if attempt == 2:
+                    shutil.rmtree(directory, ignore_errors=True)
                     raise RuntimeError(BUSY_MESSAGE) from None
-        try:
-            yield conn
-        finally:
-            conn.close()
+        _cache.update(sig=sig, path=target, dir=directory)
+    try:
+        yield conn
+    finally:
+        conn.close()

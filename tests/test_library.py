@@ -39,7 +39,6 @@ class LibraryTests(unittest.TestCase):
     def test_deleted_collections_disappear_but_empty_collections_remain(self):
         store, conn = self.collection_store()
         self.assertEqual([c["key"] for c in store.collections()], ["ACTIVE", "EMPTY"])
-        self.assertEqual([c["key"] for c in store._collections(conn, 1)], ["ACTIVE"])
         with tempfile.TemporaryDirectory() as directory, patch.object(reviewer, "ANALYSIS_DIR", Path(directory)):
             result = store.library(collection="DELETED")
             self.assertEqual(result["collection"], "")
@@ -99,7 +98,7 @@ class LibraryTests(unittest.TestCase):
             """)
             store = reviewer.ZoteroStore.__new__(reviewer.ZoteroStore)
             store.connect = Mock(return_value=conn)
-            store._item = Mock(side_effect=lambda db, row: paper(row["key"]))
+            store._load_maps = Mock(return_value=({}, {}, {}, {}))
             self.assertEqual([i["key"] for i in store.items()], ["PDF"])
         finally:
             conn.close()

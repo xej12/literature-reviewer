@@ -73,13 +73,21 @@ class ZoteroConnectionTests(unittest.TestCase):
         finally:writer.rollback();writer.close()
         self.assert_exclusive_available()
 
-    def test_connection_and_temporary_files_removed_after_query(self):
+    def test_connection_reuses_verified_copy_until_source_changes(self):
         with self.store.connect() as reader:
             location=Path(reader.execute('PRAGMA database_list').fetchone()[2])
             self.assertNotEqual(location,self.path)
             self.assertTrue(location.exists())
-        self.assertFalse(location.parent.parent.exists())
         with self.assertRaises(sqlite3.ProgrammingError):reader.execute('SELECT 1')
+        # Unchanged source: the verified copy is reused, not re-copied.
+        with self.store.connect() as reader:
+            self.assertEqual(Path(reader.execute('PRAGMA database_list').fetchone()[2]),location)
+        # A changed source must force a fresh verified copy with the new data.
+        writer=sqlite3.connect(self.path);writer.execute('UPDATE sample SET value=5');writer.commit();writer.close()
+        with self.store.connect() as reader:
+            self.assertNotEqual(Path(reader.execute('PRAGMA database_list').fetchone()[2]),location)
+            self.assertEqual(reader.execute('SELECT value FROM sample').fetchone()[0],5)
+        self.assert_exclusive_available()
 
     def test_changing_source_retries_and_never_serves_unverified_data(self):
         snapshot=reviewer.zotero_snapshot
@@ -92,6 +100,9 @@ class ZoteroConnectionTests(unittest.TestCase):
             with self.store.connect() as reader:
                 self.assertEqual(reader.execute('SELECT value FROM sample').fetchone()[0],1)
         self.assertGreaterEqual(len(calls),2)
+        # Change the source so the cached copy is invalidated, then an unstable
+        # copy must be rejected rather than served.
+        writer=sqlite3.connect(self.path);writer.execute('UPDATE sample SET value=3');writer.commit();writer.close()
         with patch.object(snapshot,'_digest',return_value=b'always changing'):
             with self.assertRaisesRegex(RuntimeError,'暂未取得可验证的副本'):
                 with self.store.connect():self.fail('unstable copy must not be used')

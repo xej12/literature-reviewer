@@ -188,93 +188,6 @@ class ZoteroStore:
         # only opens our verified temporary copy, never the live database.
         return zotero_snapshot.connect_snapshot(self.db_path)
 
-    def _field_map(self, conn: sqlite3.Connection, item_id: int) -> dict[str, str]:
-        rows = conn.execute(
-            """
-            SELECT f.fieldName, v.value
-            FROM itemData d
-            JOIN fields f ON f.fieldID = d.fieldID
-            JOIN itemDataValues v ON v.valueID = d.valueID
-            WHERE d.itemID = ?
-            """,
-            (item_id,),
-        ).fetchall()
-        return {str(row[0]): str(row[1]) for row in rows if row[1] is not None}
-
-    def _creators(self, conn: sqlite3.Connection, item_id: int) -> list[str]:
-        rows = conn.execute(
-            """
-            SELECT c.firstName, c.lastName
-            FROM itemCreators ic JOIN creators c ON c.creatorID = ic.creatorID
-            WHERE ic.itemID = ? ORDER BY ic.orderIndex
-            """,
-            (item_id,),
-        ).fetchall()
-        return [" ".join(part for part in (row[0], row[1]) if part).strip() for row in rows]
-
-    def _collections(self, conn: sqlite3.Connection, item_id: int) -> list[dict[str, str]]:
-        rows = conn.execute(
-            """
-            SELECT c.key, c.collectionName
-            FROM collectionItems ci JOIN collections c ON c.collectionID = ci.collectionID
-            WHERE ci.itemID = ?
-              AND NOT EXISTS (SELECT 1 FROM deletedCollections d WHERE d.collectionID=c.collectionID)
-            ORDER BY c.collectionName
-            """,
-            (item_id,),
-        ).fetchall()
-        return [{"key": str(row[0]), "name": str(row[1])} for row in rows]
-
-    def _attachments(self, conn: sqlite3.Connection, item_id: int) -> list[dict[str, Any]]:
-        rows = conn.execute(
-            """
-            SELECT i.key, a.contentType, a.path, a.storageHash
-            FROM itemAttachments a JOIN items i ON i.itemID = a.itemID
-            WHERE a.parentItemID = ? OR (a.parentItemID IS NULL AND a.itemID = ?)
-            ORDER BY i.dateAdded
-            """,
-            (item_id, item_id),
-        ).fetchall()
-        result = []
-        for row in rows:
-            raw_path = str(row[2] or "")
-            filename = raw_path.split(":", 1)[1] if raw_path.startswith("storage:") else raw_path
-            # Zotero stores each attachment under the attachment item's key,
-            # even when it has a parent bibliographic item.
-            path = self.data_dir / "storage" / str(row[0]) / filename if filename else None
-            result.append(
-                {
-                    "key": str(row[0]),
-                    "contentType": row[1],
-                    "filename": filename,
-                    "exists": bool(path and path.exists()),
-                    "size": path.stat().st_size if path and path.exists() else None,
-                    "storageHash": row[3],
-                }
-            )
-        return result
-
-    def _item(self, conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
-        fields = self._field_map(conn, int(row["itemID"]))
-        item = {
-            "key": str(row["key"]),
-            "itemType": str(row["typeName"]),
-            "title": fields.get("title", "未命名条目"),
-            "abstract": fields.get("abstractNote", ""),
-            "date": fields.get("date", ""),
-            "doi": fields.get("DOI", ""),
-            "publicationTitle": fields.get("publicationTitle", ""),
-            "issn": fields.get("ISSN", ""),
-            "conferenceName": fields.get("conferenceName", fields.get("proceedingsTitle", "")),
-            "url": fields.get("url", ""),
-            "language": fields.get("language", ""),
-            "pages": fields.get("pages", ""),
-            "creators": self._creators(conn, int(row["itemID"])),
-            "collections": self._collections(conn, int(row["itemID"])),
-        }
-        item["attachments"] = self._attachments(conn, int(row["itemID"]))
-        return item
-
     def health(self) -> dict[str, Any]:
         groups = paper_groups(self._all_items())
         return {
@@ -348,6 +261,68 @@ class ZoteroStore:
     def items(self, query: str = "", collection: str = "", limit: int = 50) -> list[dict[str, Any]]:
         return visible_papers(paper_groups(self._all_items()), query, collection, limit)
 
+    def _load_maps(self, conn: sqlite3.Connection, ids: list[int]):
+        """Set-based queries for all items at once (was 4 per item). Chunked IN
+        lists keep it a bounded number of pure reads (the copy is query_only)."""
+        if not ids:
+            return {}, {}, {}, {}
+        fields: dict[int, dict[str, str]] = {}
+        creators: dict[int, list[str]] = {}
+        collections: dict[int, list[dict[str, str]]] = {}
+        attachments: dict[int, list[dict[str, Any]]] = {}
+        for start in range(0, len(ids), 400):
+            chunk = ids[start:start + 400]
+            ph = ",".join("?" * len(chunk))
+            for item_id, name, value in conn.execute(
+                    f"""SELECT d.itemID, f.fieldName, v.value FROM itemData d
+                        JOIN fields f ON f.fieldID=d.fieldID
+                        JOIN itemDataValues v ON v.valueID=d.valueID
+                        WHERE d.itemID IN ({ph})""", chunk):
+                if value is not None:
+                    fields.setdefault(int(item_id), {})[str(name)] = str(value)
+            for item_id, first, last in conn.execute(
+                    f"""SELECT ic.itemID, c.firstName, c.lastName FROM itemCreators ic
+                        JOIN creators c ON c.creatorID=ic.creatorID
+                        WHERE ic.itemID IN ({ph}) ORDER BY ic.itemID, ic.orderIndex""", chunk):
+                creators.setdefault(int(item_id), []).append(" ".join(p for p in (first, last) if p).strip())
+            for item_id, key, name in conn.execute(
+                    f"""SELECT ci.itemID, c.key, c.collectionName FROM collectionItems ci
+                        JOIN collections c ON c.collectionID=ci.collectionID
+                        WHERE ci.itemID IN ({ph})
+                          AND NOT EXISTS (SELECT 1 FROM deletedCollections d WHERE d.collectionID=c.collectionID)
+                        ORDER BY ci.itemID, c.collectionName""", chunk):
+                collections.setdefault(int(item_id), []).append({"key": str(key), "name": str(name)})
+            for parent, item_id, key, content, raw_path, storage_hash in conn.execute(
+                    f"""SELECT a.parentItemID, a.itemID, i.key, a.contentType, a.path, a.storageHash
+                        FROM itemAttachments a JOIN items i ON i.itemID=a.itemID
+                        WHERE a.parentItemID IN ({ph}) OR (a.parentItemID IS NULL AND a.itemID IN ({ph}))
+                        ORDER BY i.dateAdded""", chunk + chunk):
+                owner = int(parent) if parent is not None else int(item_id)
+                raw_path = str(raw_path or "")
+                filename = raw_path.split(":", 1)[1] if raw_path.startswith("storage:") else raw_path
+                path = self.data_dir / "storage" / str(key) / filename if filename else None
+                attachments.setdefault(owner, []).append({
+                    "key": str(key), "contentType": content, "filename": filename,
+                    "exists": bool(path and path.exists()),
+                    "size": path.stat().st_size if path and path.exists() else None,
+                    "storageHash": storage_hash})
+        return fields, creators, collections, attachments
+
+    def _assemble(self, row: sqlite3.Row, maps) -> dict[str, Any]:
+        fields, creators, collections, attachments = maps
+        item_id = int(row["itemID"])
+        f = fields.get(item_id, {})
+        return {
+            "key": str(row["key"]), "itemType": str(row["typeName"]),
+            "title": f.get("title", "未命名条目"), "abstract": f.get("abstractNote", ""),
+            "date": f.get("date", ""), "doi": f.get("DOI", ""),
+            "publicationTitle": f.get("publicationTitle", ""), "issn": f.get("ISSN", ""),
+            "conferenceName": f.get("conferenceName", f.get("proceedingsTitle", "")),
+            "url": f.get("url", ""), "language": f.get("language", ""), "pages": f.get("pages", ""),
+            "creators": creators.get(item_id, []), "collections": collections.get(item_id, []),
+            "attachments": attachments.get(item_id, []),
+        }
+
     def _all_items(self) -> list[dict[str, Any]]:
         # Deduplicate before filtering/limiting so an HTML-only entry in a
         # collection still resolves to the PDF entry from another collection.
@@ -360,7 +335,8 @@ class ZoteroStore:
         """
         with self.connect() as conn:
             rows = conn.execute(sql).fetchall()
-            return [self._item(conn, row) for row in rows]
+            maps = self._load_maps(conn, [int(r["itemID"]) for r in rows])
+            return [self._assemble(r, maps) for r in rows]
 
     def item(self, key: str) -> dict[str, Any] | None:
         with self.connect() as conn:
@@ -368,7 +344,7 @@ class ZoteroStore:
                 "SELECT i.itemID, i.key, it.typeName FROM items i JOIN itemTypes it ON it.itemTypeID=i.itemTypeID WHERE i.key=?",
                 (key,),
             ).fetchone()
-            return self._item(conn, row) if row else None
+            return self._assemble(row, self._load_maps(conn, [int(row["itemID"])])) if row else None
 
     def attachment_path(self, attachment_key: str) -> Path | None:
         with self.connect() as conn:
@@ -793,7 +769,28 @@ def generate_term_lesson(key: str, term: str, force: bool = False, repair_only: 
     return generate_lesson(key, term_reading.term_id(term), force, repair_only, term_reading.validate(term))
 
 
+_memory_cache: dict[str, Any] = {"sig": None, "graph": None}
+
+
+def _memory_signature():
+    """File-level signature of the memory inputs; any save changes it, so the
+    cached graph is reused only while nothing was written (idle polling is free)."""
+    parts = []
+    for directory in (ROUTE_DIR, ANALYSIS_DIR, TERM_READING_DIR, DEEP_READING_DIR):
+        if directory is not None and directory.is_dir():
+            for path in sorted(directory.glob("*.json")):
+                stat = path.stat()
+                parts.append((str(directory), path.name, stat.st_mtime_ns, stat.st_size))
+        else:
+            parts.append((str(directory), None))
+    parts.append(("glossary", translation.glossary()["version"]))
+    return tuple(parts)
+
+
 def memory_network() -> dict[str, Any]:
+    sig = _memory_signature()
+    if _memory_cache["sig"] == sig and _memory_cache["graph"] is not None:
+        return _memory_cache["graph"]
     # One batched read supplies titles for papers that have no analysis cache
     # (e.g. deep-read only); guarded so a missing/demo store never breaks memory.
     titles: dict[str, str] = {}
@@ -808,8 +805,10 @@ def memory_network() -> dict[str, Any]:
     def meta(key: str) -> dict[str, Any]:
         return {"title": load_analysis(key).get("title") or titles.get(key) or ""}
 
-    return memory_graph.build(ROUTE_DIR, ANALYSIS_DIR, TERM_READING_DIR, load_analysis, meta,
+    graph = memory_graph.build(ROUTE_DIR, ANALYSIS_DIR, TERM_READING_DIR, load_analysis, meta,
                               deep_reading_dir=DEEP_READING_DIR)
+    _memory_cache.update(sig=sig, graph=graph)
+    return graph
 
 
 def memory_layers_view() -> dict[str, Any]:
