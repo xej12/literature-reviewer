@@ -415,7 +415,7 @@ function deskDraftCard(draft, kind, term = '', id = '') {
   return `<section class="lesson-draft"><strong>${hasText ? '本次答复已保存在本电脑，还没整理成完整讲解' : '本次没有生成正文，已保留请求状态'}</strong>
     <p>${escapeHtml(reason)}</p>
     ${hasText ? `<button class="secondary-button" data-repair${mark}>重新整理已存答复（免费）</button><details><summary>查看原始答复</summary><pre>${escapeHtml(draft.content)}</pre></details>` : ''}
-    ${draft.usage?.completionTokens !== undefined ? `<p>本次输出 ${escapeHtml(draft.usage.completionTokens)} Token${draft.usage.reasoningTokens !== undefined ? `，其中思考 ${escapeHtml(draft.usage.reasoningTokens)} Token` : ''}。</p>` : ''}</section>`;
+    ${draft.usage?.completionTokens !== undefined ? `<p>本次输出 ${escapeHtml(draft.usage.completionTokens)} Token${draft.usage.reasoningTokens !== undefined ? `，其中思考 ${escapeHtml(draft.usage.reasoningTokens)} Token` : ''}。${draft.usage.promptTokens !== undefined ? `输入 ${escapeHtml(draft.usage.promptTokens)} Token` : ''}${draft.usage.promptCacheHitTokens !== undefined ? `，缓存命中 ${escapeHtml(draft.usage.promptCacheHitTokens)} / 未命中 ${escapeHtml(draft.usage.promptCacheMissTokens ?? 0)} Token（命中按约 1/10 计价）` : ''}。</p>` : ''}</section>`;
 }
 
 function renderDeskConcept(view) {

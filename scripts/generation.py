@@ -74,7 +74,9 @@ def response_stats(payload, message):
     details = usage.get("completion_tokens_details")
     details = details if isinstance(details, dict) else {}
     fields = {"promptTokens": usage.get("prompt_tokens"), "completionTokens": usage.get("completion_tokens"),
-              "reasoningTokens": details.get("reasoning_tokens")}
+              "reasoningTokens": details.get("reasoning_tokens"),
+              "promptCacheHitTokens": usage.get("prompt_cache_hit_tokens"),
+              "promptCacheMissTokens": usage.get("prompt_cache_miss_tokens")}
     result = {key: number for key, number in fields.items() if type(number) is int and number >= 0}
     # Record a boolean for diagnosis, never expose the model's private chain
     # of thought as if it were the requested teaching answer.

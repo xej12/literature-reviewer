@@ -20,8 +20,6 @@ import request_jobs
 import term_reading
 
 NOT_CONFIGURED = "请先在右上角的模型设置中填写 API 地址、模型名称和 Key。"
-TEACHER = "基于原文证据进行详细中文科研教学，输出可核对的 JSON 章节。"
-PLANNER = "你是科研阅读导师，为具体论文规划阅读路线与概念链，输出可核对的 JSON。"
 
 
 @dataclass(frozen=True)
@@ -201,7 +199,7 @@ def generate_route(workspace: Workspace, key: str, force: bool = False, repair_o
         config = workspace.model_config()
         chunks, coverage = reading_route.select_context(corpus)
         raw_response = model_chat(config, [
-            {"role": "system", "content": PLANNER},
+            {"role": "system", "content": deep_reading.shared_system()},
             {"role": "user", "content": reading_route.prompt(item, chunks, coverage)}])
         draft = {**model_reply(raw_response), "coverage": coverage, "model": config["model"],
                  "generatedAt": deep_reading.timestamp(), "attemptId": uuid.uuid4().hex,
@@ -249,11 +247,14 @@ def generate_lesson(workspace: Workspace, key: str, section: str, force: bool = 
             if not planned:
                 raise ValueError("这一节不在当前阅读路线中。请先生成或刷新阅读路线，再生成这一节。")
             title = planned[1]["title"]
-            chunks, coverage = reading_route.section_chunks(corpus, planned[1])
+            # Same stable material block as the route (full paper when it fits),
+            # so every section of a paper shares one cacheable prefix; the section
+            # focus travels in the task tail instead of a different chunk set.
+            chunks, coverage = reading_route.select_context(corpus)
             instruction = deep_reading.prompt(item, target, chunks, coverage, reading_route.teaching(planned[1], planned[0]))
         # Settings are read only when a request is really about to be sent.
         config = workspace.model_config()
-        raw_response = model_chat(config, [{"role": "system", "content": TEACHER}, {"role": "user", "content": instruction}])
+        raw_response = model_chat(config, [{"role": "system", "content": deep_reading.shared_system()}, {"role": "user", "content": instruction}])
         reply = model_reply(raw_response)
         draft = {**reply, "coverage": coverage, "title": title, "model": config["model"],
                  "generatedAt": deep_reading.timestamp(), "attemptId": uuid.uuid4().hex,

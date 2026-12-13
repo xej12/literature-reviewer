@@ -52,8 +52,9 @@ class TermReadingTests(unittest.TestCase):
     def test_teaching_prompt_is_specific_and_source_types_are_explicit(self):
         selected,coverage=terms.select_context(self.corpus,'coronagraph')
         prompt=terms.prompt(self.item,'coronagraph',selected,coverage)
+        combined=server.deep_reading.shared_system()+prompt
         for expected in ('工作机制','教学例子','易混淆','自检','日冕仪','sourceIds','P0018C001','paper','background','inference'):
-            self.assertIn(expected,prompt)
+            self.assertIn(expected,combined)
         self.assertNotIn('本次只生成章节：阅读导览',prompt)
 
     def test_term_cache_is_separate_and_concurrent_reopens_generate_once(self):

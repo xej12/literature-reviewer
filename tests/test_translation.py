@@ -45,7 +45,7 @@ class TranslationTests(unittest.TestCase):
         before = translation.glossary()['version']
         translation.save_term({'term': 'adaptive optics', 'translation': '自适应光学', 'note': '天文光学'})
         self.assertNotEqual(before, translation.glossary()['version'])
-        text = server.deep_reading.prompt(self.item, 'overview', [], {})
+        text = server.deep_reading.shared_system() + server.deep_reading.prompt(self.item, 'overview', [], {})
         self.assertIn('自适应光学', text)
         self.assertIn('日冕仪', text)
         translation.save_term({'term': 'coronagraph', 'translation': '日冕仪', 'note': '个人领域说明'})
