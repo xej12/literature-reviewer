@@ -132,6 +132,22 @@ class MemoryLayersTests(unittest.TestCase):
         self.assertEqual(one["lesson"]["intro"], "建立主线。")
         self.assertFalse(server.lessons.deep_reading_state(ws, "TEST", "nope")["found"])
 
+    def test_route_reading_is_index_and_body_fetch_matches_saved(self):
+        lesson = {"title": "阅读导览", "intro": "建立主线。",
+                  "blocks": [{"title": "x", "body": "y", "sources": [{"id": "P0002C001", "page": 2, "text": "原文片段"}]}]}
+        deep.save_section(server.DEEP_READING_DIR, "TEST", self.corpus, "overview", lesson)
+        state = server.route_state("TEST")
+        version = next(v for v in state["reading"] if v["sections"].get("overview"))
+        entry = version["sections"]["overview"]
+        self.assertEqual(entry["blocks"], 1)  # a count, not the body
+        self.assertNotIn("sources", entry)
+        self.assertNotIn("history", version)
+        ws = server.reading_workspace()
+        body = server.lessons.deep_reading_state(ws, "TEST", "overview", version["fingerprint"])
+        self.assertTrue(body["found"])
+        self.assertEqual(body["lesson"]["blocks"], lesson["blocks"])
+        self.assertFalse(server.lessons.deep_reading_state(ws, "TEST", "overview", "no-such-fingerprint")["found"])
+
     def test_layers_view_assembles_cards_concepts_and_stale(self):
         self._store_route({
             "question": {"text": "问题。", "sourceIds": ["P0001C001"]},

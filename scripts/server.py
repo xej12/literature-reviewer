@@ -1206,7 +1206,8 @@ class Handler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/api/items/([A-Z0-9]+)/deep-reading", path)
             if match:
                 self.send_json(lessons.deep_reading_state(reading_workspace(), match.group(1),
-                                                           params.get('section', [''])[0].strip()))
+                                                           params.get('section', [''])[0].strip(),
+                                                           params.get('fingerprint', [''])[0].strip()))
                 return
             match = re.fullmatch(r"/api/items/([A-Z0-9]+)", path)
             if match:

@@ -101,17 +101,21 @@ def saved_lessons(workspace: Workspace, key: str, fingerprint: str | None = None
 
 
 def saved_reading(directory: Path, key: str) -> list[dict[str, Any]]:
-    """Lesson texts kept for a paper, per PDF they were written for.
+    """Lesson index per PDF version: enough to list states and open a lesson.
 
     Includes earlier results so that what was paid for stays readable after the
-    file changes or a lesson is regenerated.
+    file changes or a lesson is regenerated. Full texts are not sent here; they
+    travel one at a time through GET /api/items/<key>/deep-reading?section=…
+    (optionally &fingerprint=… for an earlier PDF), so opening stays cheap.
     """
     versions = []
     for version in deep_reading.load(directory, key)["versions"]:
         if version.get("sections") or version.get("drafts"):
-            versions.append({"fingerprint": version.get("fingerprint"), "sections": version.get("sections", {}),
-                             "drafts": {k: public_draft(v) for k, v in version.get("drafts", {}).items()},
-                             "history": version.get("history", {})})
+            sections = {sid: {"title": lesson.get("title"), "generatedAt": lesson.get("generatedAt"),
+                              "model": lesson.get("model"), "blocks": len(lesson.get("blocks", []))}
+                        for sid, lesson in version.get("sections", {}).items() if isinstance(lesson, dict)}
+            versions.append({"fingerprint": version.get("fingerprint"), "sections": sections,
+                             "drafts": {k: public_draft(v) for k, v in version.get("drafts", {}).items()}})
     return versions
 
 
@@ -140,16 +144,21 @@ def route_state(workspace: Workspace, key: str) -> dict[str, Any]:
     return response
 
 
-def deep_reading_state(workspace: Workspace, key: str, section: str = "") -> dict[str, Any]:
+def deep_reading_state(workspace: Workspace, key: str, section: str = "", fingerprint: str = "") -> dict[str, Any]:
     """Free, on-demand access to a saved chapter lesson (the GET SKILL.md promises).
 
     Reads only saved files; never rebuilds the corpus or calls a model. Without a
     section it returns the section index; with one, just that lesson's body.
+    A fingerprint picks the version written for that PDF (earlier results stay
+    readable); without one the version holding the most lessons is used.
     """
     saved = deep_reading.load(workspace.lessons, key)
     versions = saved.get("versions", []) if isinstance(saved, dict) else []
-    best = max((v for v in versions if isinstance(v, dict) and isinstance(v.get("sections"), dict)),
-               key=lambda v: len(v["sections"]), default=None)
+    if fingerprint:
+        best = next((v for v in versions if isinstance(v, dict) and v.get("fingerprint") == fingerprint), None)
+    else:
+        best = max((v for v in versions if isinstance(v, dict) and isinstance(v.get("sections"), dict)),
+                   key=lambda v: len(v["sections"]), default=None)
     sections = best.get("sections", {}) if best else {}
     fingerprint = best.get("fingerprint") if best else None
     if section:

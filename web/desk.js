@@ -3,7 +3,7 @@
    only a button that names its cost calls the model. */
 const desk = {key: null, item: null, pdf: null, route: null, analysis: null, terms: null, view: {kind: 'route'}, stack: [], pane: 'lesson',
   paneView: '', figure: null, pending: null, error: '', errorKey: '', request: 0, viewer: null, eventBus: null, linkService: null,
-  document: null, loadingTask: null, locate: null, capture: null, routeHidden: false};
+  document: null, loadingTask: null, locate: null, capture: null, routeHidden: false, bodies: {}};
 let pdfJsModule = null, pdfViewerModule = null, deskShown = [], deskDrag = null;
 const DESK_KINDS = {prerequisite: '前置', core: '核心', method: '方法', evidence: '证据', result: '结论', term: '术语'};
 const DESK_LAYERS = ['prerequisite', 'core', 'method', 'evidence', 'result'];
@@ -18,6 +18,40 @@ const deskConcept = id => deskPlan()?.concepts.find(c => c.id === id) || null;
 const deskSection = id => deskPlan()?.sections.find(s => s.id === id) || null;
 const deskVersion = fingerprint => (desk.route?.reading || []).find(v => v.fingerprint === fingerprint) || null;
 const deskCurrent = () => desk.route?.fingerprint ? deskVersion(desk.route.fingerprint) : null;
+
+/* The route payload carries a lesson index only; a body is fetched once, on
+   demand, and kept for the session. Index entries have a block count, full
+   lessons a block array. */
+const deskBodyKey = (fingerprint, id) => `${fingerprint || ''}:${id}`;
+function deskBody(fingerprint, id) {
+  const entry = deskVersion(fingerprint)?.sections?.[id];
+  if (!entry) return null;
+  if (Array.isArray(entry.blocks)) return entry;
+  const cached = desk.bodies[deskBodyKey(fingerprint, id)];
+  if (cached?.lesson) return cached.lesson;
+  if (cached?.error) return 'error';
+  if (!cached) deskFetchBody(fingerprint, id);
+  return 'loading';
+}
+
+async function deskFetchBody(fingerprint, id) {
+  const key = desk.key, request = desk.request, cacheKey = deskBodyKey(fingerprint, id);
+  desk.bodies[cacheKey] = {loading: true};
+  try {
+    const data = await getJson(`/api/items/${key}/deep-reading?section=${encodeURIComponent(id)}&fingerprint=${encodeURIComponent(fingerprint || '')}`);
+    if (request !== desk.request) return;
+    desk.bodies[cacheKey] = data.found && data.lesson ? {lesson: data.lesson} : {error: '这份讲解已不存在'};
+  } catch (error) {
+    if (request !== desk.request) return;
+    desk.bodies[cacheKey] = {error: error.message || String(error)};
+  }
+  renderDesk();
+}
+
+function deskBodyPlaceholder(state, fingerprint, id) {
+  if (state === 'loading') return '<p class="desk-loading" role="status">正在读取已保存的讲解…</p>';
+  return `<p class="analysis-error" role="alert">读取已保存的讲解失败。<button class="text-button" data-body-retry data-fp="${escapeHtml(fingerprint || '')}" data-id="${escapeHtml(id)}">重试</button></p>`;
+}
 const deskPageText = pages => pages?.length ? `p.${lessonPageRanges(pages)}` : '';
 const deskModelReady = () => Boolean(state.model?.configured) && !state.demo;
 const deskTermKey = term => String(term || '').trim().toLowerCase();
@@ -59,7 +93,7 @@ async function openReadingDesk(key, options = {}) {
   if (desk.key) closeReadingDesk();
   const request = ++desk.request;
   Object.assign(desk, {key, item: null, pdf: null, route: null, analysis: null, terms: null, view: {kind: 'route'}, stack: [],
-    pane: 'lesson', paneView: '', figure: null, error: '', locate: null, capture: null});
+    pane: 'lesson', paneView: '', figure: null, error: '', locate: null, capture: null, bodies: {}});
   // On a narrow screen the route starts closed as a drawer so the PDF keeps its width.
   desk.routeHidden = window.matchMedia('(max-width: 1080px)').matches
     || localStorage.getItem('literature-reviewer:desk-route') === 'hidden';
@@ -112,7 +146,7 @@ function closeReadingDesk() {
   if (desk.pending) cancelAnalysisGeneration();
   destroyDeskPdf();
   Object.assign(desk, {key: null, item: null, pdf: null, route: null, analysis: null, terms: null, view: {kind: 'route'}, stack: [],
-    pane: 'lesson', figure: null, pending: null, error: '', locate: null, capture: null});
+    pane: 'lesson', figure: null, pending: null, error: '', locate: null, capture: null, bodies: {}});
   document.body.classList.remove('desk-open', 'desk-capturing');
   $('#reading-desk').classList.add('hidden');
   $('#desk-info').hidden = true;
@@ -373,10 +407,15 @@ function renderDeskSection({id}) {
   if (status === 'earlier') {
     // What was paid for stays readable; a new lesson for the current file is a separate, explicit choice.
     const version = [...desk.route.reading].reverse().find(v => v.sections?.[id]);
+    const lesson = deskBody(version.fingerprint, id);
     body = '<p class="desk-warning">这一节的讲解写于更换 PDF 之前，页码和内容可能与当前文件不一致。</p>'
-      + deskLessonBody({status: 'new', kind: 'section', id, generate: '按当前 PDF 重新生成（消耗 Token）'}) + deskLessonHtml(version.sections[id], options);
+      + deskLessonBody({status: 'new', kind: 'section', id, generate: '按当前 PDF 重新生成（消耗 Token）'})
+      + (typeof lesson === 'string' ? deskBodyPlaceholder(lesson, version.fingerprint, id) : lesson ? deskLessonHtml(lesson, options) : '');
   } else {
-    body = deskLessonBody({status, lesson: current?.sections?.[id], draft: current?.drafts?.[id], kind: 'section', id, generate: '生成本节讲解（消耗 Token）',
+    const lesson = deskBody(desk.route.fingerprint, id);
+    body = deskLessonBody({status, lesson: typeof lesson === 'object' ? lesson : null,
+      bodyState: typeof lesson === 'string' ? lesson : '', fingerprint: desk.route.fingerprint,
+      draft: current?.drafts?.[id], kind: 'section', id, generate: '生成本节讲解（消耗 Token）',
       empty: '<div class="desk-empty"><h3>这一节会怎样讲</h3><p>围绕上面的目标解释本文的具体机制、数据和条件；原文、补充背景与推断分开标注，每一段都给出可定位的原文依据。</p></div>'});
   }
   return `${deskCrumbs()}<header class="lesson-head"><div class="lesson-kicker">第 ${index} 节${section.pages?.length ? ` · ${deskPageText(section.pages)}` : ''}</div>
@@ -386,13 +425,14 @@ function renderDeskSection({id}) {
     ${concepts.length ? `<div class="lesson-concepts"><span>本节概念</span>${concepts.map(deskConceptPill).join('')}</div>` : ''}</header>${body}`;
 }
 
-function deskLessonBody({status, lesson = null, draft = null, kind, id, term = '', generate = '', empty = ''}) {
+function deskLessonBody({status, lesson = null, draft = null, kind, id, term = '', generate = '', empty = '', bodyState = '', fingerprint = ''}) {
   const key = `${kind}:${kind === 'concept' ? deskTermKey(term) : id}`;
   const options = {concepts: deskPlan()?.concepts, locate: Boolean(desk.pdf)};
   if (desk.pending?.key === key) {
     return `<div class="lesson-toolbar"><span class="desk-progress" role="status"><i></i>模型正在生成，通常需要 1–3 分钟…</span><button class="text-button" data-cancel>取消</button></div>`
       + (lesson ? `<p class="desk-note">正在重新生成；下面仍是已保存的讲解。</p>${deskLessonHtml(lesson, options)}` : '');
   }
+  if (bodyState) return deskBodyPlaceholder(bodyState, fingerprint, id);
   const mark = ` data-kind="${kind}"${term ? ` data-term="${escapeHtml(term)}"` : ''} data-id="${escapeHtml(id)}"`;
   const model = deskModelReady();
   let html = '<div class="lesson-toolbar">';
@@ -443,8 +483,9 @@ function renderDeskConcept(view) {
 }
 
 function renderDeskSaved({id, fingerprint}) {
-  const lesson = deskVersion(fingerprint)?.sections?.[id];
+  const lesson = deskBody(fingerprint, id);
   if (!lesson) return `${deskCrumbs()}<div class="desk-empty"><h3>这份讲解已不存在</h3></div>`;
+  if (typeof lesson === 'string') return `${deskCrumbs()}${deskBodyPlaceholder(lesson, fingerprint, id)}`;
   const same = fingerprint === desk.route.fingerprint;
   return `${deskCrumbs()}<header class="lesson-head"><div class="lesson-kicker">${same ? '此前的通用章节' : '更换 PDF 前的讲解'} · 只读</div><h3>${escapeHtml(lesson.title || DESK_CHAPTERS[id] || id)}</h3>
     <p class="lesson-why">${same ? '这是阅读路线出现之前生成的章节，不针对某一节的阅读目标。' : '这篇讲解写于 PDF 更换之前，页码可能与当前文件不一致。'}</p></header>
@@ -562,7 +603,7 @@ async function deskReload() {
     getJson(`/api/items/${key}/route`), getJson(`/api/items/${key}/analysis`),
     desk.terms ? getJson(`/api/items/${key}/term-reading`) : Promise.resolve(null)]);
   if (request !== desk.request) return;
-  Object.assign(desk, {route, analysis});
+  Object.assign(desk, {route, analysis, bodies: {}});
   if (terms) desk.terms = terms;
   loadItems({quiet: true});
 }
@@ -821,6 +862,7 @@ $('#reading-desk').addEventListener('click', event => {
   if (button.dataset.back !== undefined) { desk.pane = 'lesson'; desk.view = desk.stack.pop() || {kind: 'route'}; return renderDesk(); }
   if (button.dataset.pane) { desk.pane = button.dataset.pane; return renderDesk(); }
   if (button.matches('.source-locate')) { event.preventDefault(); return deskLocate(Number(button.dataset.page), button.dataset.quote || ''); }
+  if (button.dataset.bodyRetry !== undefined) { delete desk.bodies[deskBodyKey(button.dataset.fp, button.dataset.id)]; return renderDesk(); }
   if (generation) {
     if (generation.force && !window.confirm(kind === 'route' ? '重新规划会替换当前路线；已生成的讲解保留在“此前的解读”中。这会消耗 Token，继续吗？' : '重新生成会调用模型并消耗 Token，已保存的结果仍会保留。继续吗？')) return;
     return deskGenerate(kind, id, button.dataset.term || '', generation);
