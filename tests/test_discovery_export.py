@@ -86,11 +86,11 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(e.bibtex([hit()]),e.bibtex([hit()]))
         self.assertIn('url = {https://example.org/a_b?x=1&y=2}',e.bibtex([{**hit(),'url':'https://example.org/a_b?x=1&y=2'}]))
 
-    def test_markdown_contains_context_provenance_and_safe_notes_template(self):
+    def test_markdown_contains_context_and_provenance_without_notes_template(self):
         value={**self.value,'parameters':{'question':'<script>bad</script> [link](evil)','keywords':'wavefront'},'stale':True}
         text=e.markdown([{**hit(),'title':'<img onerror=x> [bad](javascript:alert(1))', 'oaUrl':'javascript:alert(1)'}],value)
         self.assertIn('研究问题：',text);self.assertIn('起始论文：',text);self.assertIn('检索时间：',text)
-        self.assertIn('关联依据：',text);self.assertIn('我的阅读笔记',text);self.assertIn('旧资料',text)
+        self.assertIn('关联依据：',text);self.assertNotIn('我的阅读笔记',text);self.assertIn('旧资料',text)
         self.assertNotIn('<script>',text);self.assertNotIn('<img',text);self.assertNotIn('[bad](',text)
         self.assertIn('[DOI / 原文](<https://doi.org/10.1234/paper1>)',text)
         self.assertNotIn('[开放获取]',text)

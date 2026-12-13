@@ -90,7 +90,6 @@ def markdown(hits,value):
         evidence=list(dict.fromkeys(clean(r.get('source'))+' · '+clean(r.get('text'))+('；关联起点：'+clean(r['seedTitle']) if r.get('seedTitle') else '') for r in hit.get('relations',[])))
         if evidence:lines.extend(['关联依据：','']+['- '+md_text(e) for e in evidence]+[''])
         if m['abstract']:lines.extend(['### 摘要','',md_text(m['abstract']),''])
-        lines.extend(['### 我的阅读笔记','','- 阅读目标：','- 核心发现：','- 待核对的问题：',''])
     return '\n'.join(lines)
 
 

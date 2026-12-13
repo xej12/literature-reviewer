@@ -52,7 +52,7 @@ class DiscoveryExport {
       if(epoch!==this.epoch)return;
       const blob=new Blob([data.content],{type:data.mimeType}),objectUrl=URL.createObjectURL(blob);
       const a=document.createElement('a');a.href=objectUrl;a.download=data.filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
-      message.textContent=`已生成 ${data.count} 篇文献的下载文件。${format==='ris'?'在 Zotero 中选择“文件 → 导入”，选取下载的 .ris 文件。记录按通用类型导出，文献类型和缺失信息可在导入后核对补充。':format==='bibtex'?'可用于 BibTeX / BibLaTeX；记录按通用类型导出，缺失信息需核对原文补充。':'包含原文链接、关联依据及阅读笔记模板。'}${data.count!==count?' 部分选择已变化，请核对下载数量。':''}`;
+      message.textContent=`已生成 ${data.count} 篇文献的下载文件。${format==='ris'?'在 Zotero 中选择“文件 → 导入”，选取下载的 .ris 文件。记录按通用类型导出，文献类型和缺失信息可在导入后核对补充。':format==='bibtex'?'可用于 BibTeX / BibLaTeX；记录按通用类型导出，缺失信息需核对原文补充。':'包含原文链接与关联依据。'}${data.count!==count?' 部分选择已变化，请核对下载数量。':''}`;
     }catch(e){if(epoch===this.epoch)message.textContent=e.message;}
     finally{if(epoch===this.epoch){this.downloading=false;this.refresh();}}
   }

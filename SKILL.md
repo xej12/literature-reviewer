@@ -46,8 +46,8 @@ Open `GET /api/items/<KEY>/route` for free to read the paper's saved reading
 route: its sections (ids like `s-xxxxxxxxxx`), guiding questions and concept
 chain. Only call `POST /api/items/<KEY>/route` with `{"force":false}` when the
 user asks to plan or replan the route; it reads the whole paper and is paid.
-Then open `GET /api/items/<KEY>/deep-reading` to inspect cached lessons for
-free. Only call `POST /api/items/<KEY>/deep-reading` with
+`GET /api/items/<KEY>/route` returns the saved route together with every cached
+lesson text for free. Only call `POST /api/items/<KEY>/deep-reading` with
 `{"section":"<section id from the route>","force":false}`
 when the user explicitly asks for that section's lesson. The fixed chapter ids
 `overview|methods|formulas|evidence|limits` are read-only: chapters saved

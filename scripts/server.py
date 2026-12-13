@@ -471,7 +471,7 @@ class DemoStore(ZoteroStore):
         self._demo_items = [{
             "key": "DEMO01", "itemType": "journalArticle",
             "title": "示例论文：从研究问题到可核实证据",
-            "abstract": "这是一个不连接 Zotero 的示例条目，用来体验文献列表、论文详情、笔记模板和相关文献入口。连接自己的文献库后，示例内容不会混入真实库。",
+            "abstract": "这是一个不连接 Zotero 的示例条目，用来体验文献列表、论文详情、阅读台和相关文献入口。连接自己的文献库后，示例内容不会混入真实库。",
             "date": "2025", "doi": "10.0000/literature-reviewer.demo",
             "publicationTitle": "Literature Reviewer Demo", "issn": "", "conferenceName": "",
             "url": "https://github.com/xej12/literature-reviewer",
