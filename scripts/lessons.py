@@ -87,10 +87,12 @@ def sent_chunks(corpus: dict[str, Any], draft: dict[str, Any]) -> list[dict[str,
     return [c for c in corpus["chunks"] if c["id"] in wanted]
 
 
-def saved_lessons(workspace: Workspace, key: str, fingerprint: str | None = None) -> list[dict[str, Any]]:
+def saved_lessons(workspace: Workspace, key: str, fingerprint: str | None = None,
+                  saved: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every lesson kept for this paper; fixed chapters are marked as earlier results."""
     found = []
-    for version in deep_reading.load(workspace.lessons, key)["versions"]:
+    loaded = saved if saved is not None else deep_reading.load(workspace.lessons, key)
+    for version in loaded["versions"]:
         current = bool(fingerprint) and version.get("fingerprint") == fingerprint
         for identifier, lesson in version.get("sections", {}).items():
             found.append({"id": identifier, "current": current,
@@ -100,7 +102,7 @@ def saved_lessons(workspace: Workspace, key: str, fingerprint: str | None = None
     return found
 
 
-def saved_reading(directory: Path, key: str) -> list[dict[str, Any]]:
+def saved_reading(directory: Path, key: str, saved: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Lesson index per PDF version: enough to list states and open a lesson.
 
     Includes earlier results so that what was paid for stays readable after the
@@ -109,7 +111,8 @@ def saved_reading(directory: Path, key: str) -> list[dict[str, Any]]:
     (optionally &fingerprint=… for an earlier PDF), so opening stays cheap.
     """
     versions = []
-    for version in deep_reading.load(directory, key)["versions"]:
+    loaded = saved if saved is not None else deep_reading.load(directory, key)
+    for version in loaded["versions"]:
         if version.get("sections") or version.get("drafts"):
             sections = {sid: {"title": lesson.get("title"), "generatedAt": lesson.get("generatedAt"),
                               "model": lesson.get("model"), "blocks": len(lesson.get("blocks", []))}
@@ -126,11 +129,12 @@ def route_state(workspace: Workspace, key: str) -> dict[str, Any]:
     reader keeps what was paid for after replacing a file.
     """
     saved = reading_route.latest_plan(workspace.routes, key)
+    kept = deep_reading.load(workspace.lessons, key)
     history = [{"fingerprint": v.get("fingerprint"), "generatedAt": (v.get("plan") or {}).get("generatedAt"),
                 "thesis": (v.get("plan") or {}).get("thesis")} for v in reading_route.load(workspace.routes, key)["versions"] if v.get("plan")]
     response: dict[str, Any] = {"plan": saved, "draft": None, "source": None, "fingerprint": None,
-                                "earlierPdf": bool(saved), "lessons": saved_lessons(workspace, key), "versions": history,
-                                "reading": saved_reading(workspace.lessons, key)}
+                                "earlierPdf": bool(saved), "lessons": saved_lessons(workspace, key, saved=kept), "versions": history,
+                                "reading": saved_reading(workspace.lessons, key, saved=kept)}
     try:
         _, corpus = workspace.store.deep_corpus(key)
         _, coverage = deep_reading.spread_context(corpus)
@@ -138,7 +142,7 @@ def route_state(workspace: Workspace, key: str) -> dict[str, Any]:
         response.update({"source": coverage, "fingerprint": corpus["fingerprint"],
                          "earlierPdf": bool(saved) and entry.get("plan") is None,
                          "draft": public_draft(entry.get("draft")),
-                         "lessons": saved_lessons(workspace, key, corpus["fingerprint"])})
+                         "lessons": saved_lessons(workspace, key, corpus["fingerprint"], saved=kept)})
     except (ValueError, OSError) as exc:
         response["sourceError"] = str(exc)
     return response
