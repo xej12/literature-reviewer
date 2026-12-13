@@ -365,7 +365,7 @@ body.desk-capturing { cursor: crosshair; user-select: none; }
 }
 @media (max-width: 860px) {
   .desk { --desk-side: 100%; }
-  .desk-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 46%) minmax(0, 54%); }
+  .desk-body, body.desk-no-route .desk-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 46%) minmax(0, 54%); }
   .desk-side { border-top: 1px solid var(--desk-line); border-left: 0; }
   .desk { --desk-gutter: 18px; }
   .desk-group:last-child { margin-left: 0; }

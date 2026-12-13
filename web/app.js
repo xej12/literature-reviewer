@@ -175,6 +175,7 @@ function openSettings() {
     refreshGenerationSettingsHint();
     $("#settings-message").textContent = config.configured ? "当前已有可用配置。重新填写 API Key 可覆盖。" : "尚未配置模型。";
     $("#settings-modal").classList.remove("hidden");
+    $("#setting-base-url").focus();
   }).catch(showError);
 }
 
@@ -214,6 +215,7 @@ function refreshGenerationSettingsHint() {
 
 function closeSettings() {
   $("#settings-modal").classList.add("hidden");
+  $("#settings-button").focus();
 }
 
 async function saveSettings() {
@@ -424,6 +426,10 @@ $("#test-model").addEventListener("click", testModelConnection);
 for (const id of ["setting-base-url", "setting-model", "setting-output-tokens", "setting-thinking-mode"]) $("#" + id).addEventListener("input", refreshGenerationSettingsHint);
 $("#setting-provider").addEventListener("change", applyProviderPreset);
 $("#settings-modal").addEventListener("click", (event) => { if (event.target.id === "settings-modal") closeSettings(); });
+// Escape closes the settings dialog before the reading desk consumes the key for its own drawers.
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("#settings-modal").classList.contains("hidden")) { event.preventDefault(); closeSettings(); }
+});
 $("#welcome-modal").addEventListener("click", (event) => { if (event.target.id === "welcome-modal") dismissWelcome(); });
 initReadingControls();
 // Reader tools load after this file. Start once all page scripts are available,

@@ -60,8 +60,10 @@ async function openReadingDesk(key, options = {}) {
   const request = ++desk.request;
   Object.assign(desk, {key, item: null, pdf: null, route: null, analysis: null, terms: null, view: {kind: 'route'}, stack: [],
     pane: 'lesson', paneView: '', figure: null, error: '', locate: null, capture: null});
-  // On a narrow screen the route starts as a drawer so the PDF keeps its width.
-  if (!localStorage.getItem('literature-reviewer:desk-route')) desk.routeHidden = window.matchMedia('(max-width: 1080px)').matches;
+  // On a narrow screen the route starts closed as a drawer so the PDF keeps its width.
+  desk.routeHidden = window.matchMedia('(max-width: 1080px)').matches
+    || localStorage.getItem('literature-reviewer:desk-route') === 'hidden';
+  applyDeskLayout();
   document.body.classList.add('desk-open');
   document.body.classList.remove('desk-capturing');
   $('#reading-desk').classList.remove('hidden');
@@ -916,4 +918,13 @@ function applyDeskLayout() {
   }
 }
 try { desk.routeHidden = localStorage.getItem('literature-reviewer:desk-route') === 'hidden'; } catch { /* Default layout. */ }
+// Crossing the drawer breakpoint must re-apply the layout instead of leaving a stale body class.
+const deskNarrowQuery = window.matchMedia('(max-width: 1080px)');
+const syncDeskBreakpoint = () => {
+  let stored = null; try { stored = localStorage.getItem('literature-reviewer:desk-route'); } catch { /* Session only. */ }
+  desk.routeHidden = deskNarrowQuery.matches || stored === 'hidden';
+  applyDeskLayout();
+};
+if (deskNarrowQuery.addEventListener) deskNarrowQuery.addEventListener('change', syncDeskBreakpoint);
+else deskNarrowQuery.addListener(syncDeskBreakpoint);
 
