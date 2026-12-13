@@ -36,8 +36,9 @@ function memoryTheme() {
 async function memoryRoute() {
   const request = ++memory.request;
   memory.paper = new URLSearchParams(location.hash.split('?')[1] || '').get('paper') || '';
-  $('#memory-canvas').innerHTML = '';
-  $('#memory-layers').innerHTML = '';
+  // Keep the previous stage visible while loading: wiping it here blanked the view
+  // on every re-entry and destroyed the force-graph's mounted canvas (the graph
+  // instance kept referencing a detached node, so the network went empty).
   $('#memory-panel').innerHTML = '<p class="desk-loading" role="status">正在读取…</p>';
   memoryMessage('正在汇合各篇论文的阅读路线…');
   try {
@@ -55,15 +56,12 @@ async function memoryRoute() {
     if (!layers.concepts.length && !layers.papers.length) {
       $('#memory-layers').innerHTML = `<div class="memory-empty"><h3>记忆链会随着阅读生长</h3><p>每为一篇论文规划阅读路线，这篇论文的概念和它们之间的关系就会加入这里。同一个概念出现在多篇论文里时，它会成为连接这些论文的结点。</p><button class="primary-button" data-memory-library>去文献库选一篇论文</button></div>`;
       $('#memory-panel').innerHTML = '';
+      memory.graph?.pauseAnimation();
+      memory.graph?.graphData({nodes: [], links: []});
       memoryMessage('');
       return;
     }
     memoryApplyView();
-    if (memory.view === 'graph') {
-      await memoryLibrary();
-      if (request !== memory.request) return;
-      memorySetScope(memory.paper);
-    }
     memoryMessage('');
   } catch (error) {
     if (request === memory.request) memoryMessage(`读取记忆链失败：${error.message}`, true);
@@ -134,6 +132,8 @@ function memoryLinkHtml(link, data) {
 function renderMemoryLayers() {
   const data = memory.layersData;
   if (!data) return;
+  const stage = $('#memory-layers');
+  const scroll = stage.scrollTop;
   const query = memory.query.toLowerCase();
   const papers = (memory.paper ? data.papers.filter(c => c.paper === memory.paper) : data.papers)
     .filter(c => !query || `${c.title} ${c.thesis}`.toLowerCase().includes(query));
@@ -143,12 +143,13 @@ function renderMemoryLayers() {
   const cardHtml = papers.map(memoryCardHtml).join('') || '<p class="memory-hint">尚无文档卡片。</p>';
   const conceptHtml = concepts.map(c => `<button class="memory-chip" data-memory-node="c:${escapeHtml(c.id)}">${memoryDot(c.kind)}<span lang="en">${escapeHtml(c.term)}</span>${c.zh ? `<small>${escapeHtml(c.zh)}</small>` : ''}<small>${c.size} 篇</small></button>`).join('') || '<p class="memory-hint">尚无概念。</p>';
   const linkHtml = links.map(l => memoryLinkHtml(l, data)).join('') || '<p class="memory-hint">尚无关系。规划阅读路线后概念间的关系会出现在这里；跨文献边将在主题综合（P3）引入。</p>';
-  $('#memory-layers').innerHTML =
+  stage.innerHTML =
     memoryLayer('L4', '跨文献关联', '类型化关系：支持 / 导出 / 组成 / 对比，两端都可溯源。', `<ul class="memory-layer-links">${linkHtml}</ul>`) +
     memoryLayer('L3', '概念级记忆', '这个领域怎样理解某件事：概念在各篇中的含义与跨篇信号。', `<div class="memory-chips">${conceptHtml}</div>`) +
     memoryLayer('L2', '主题级记忆', '这些文章共同说明了什么：共识 / 争议 / 方法比较 / 脉络。', '<p class="memory-hint">主题综合将在 P3 引入（显式付费、可缓存、可失效）。当前先免费装配文档级与概念级。</p>') +
     memoryLayer('L1', '文档级记忆', '这篇文章说了什么：研究问题 / 方法 / 结论 / 局限，逐条可回到原文。', cardHtml) +
     memoryLayer('L0', '原始资料', 'PDF 页文本与确定性片段（P####C###）。上层每条结论沿引用链回到这里。', '<p class="memory-hint">点击上层结论的「回到原文」即可定位到具体页与片段。</p>');
+  stage.scrollTop = scroll;
   $('#memory-panel').innerHTML = `<div class="memory-kicker">层级视图</div><h3>${memory.paper ? escapeHtml(data.papers.find(p => p.paper === memory.paper)?.title || memory.paper) : '五层记忆'}</h3>
     <p class="memory-hint">自上而下：跨文献关联 → 概念 → 主题 → 文档 → 原始资料。点击文档卡片里的「回到原文」沿引用链定位到 PDF 页；点击概念查看它在各篇中的含义。切换到「关系网」可看力导向图。</p>`;
 }
@@ -216,6 +217,9 @@ function memorySetScope(paperKey) {
     memory.graph.onEngineStop(() => { if (!memory.fitted) { memory.fitted = true; memory.graph.zoomToFit(500, 48); } });
   }
   memory.graph.graphData({nodes, links});
+  // graphData reheats the simulation but does not restart a paused render loop;
+  // without this the network stays blank after leaving and re-entering the page.
+  memory.graph.resumeAnimation();
   renderMemoryPanel(null);
   memorySizeGraph();
 }
