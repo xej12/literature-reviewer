@@ -62,22 +62,39 @@ def _json_files(directory: Path):
 
 
 def build(routes: Path, analysis: Path, lessons: Path, load_analysis: Callable[[str], dict[str, Any]],
-          papers_meta: Callable[[str], dict[str, Any] | None] | None = None) -> dict[str, Any]:
-    """Merge every saved route, earlier term list and term lesson into one graph.
+          papers_meta: Callable[[str], dict[str, Any] | None] | None = None,
+          deep_reading_dir: Path | None = None) -> dict[str, Any]:
+    """Merge every saved route, earlier term list, term lesson and deep-reading
+    chapter into one graph. Built from saved files only; never calls a model.
 
     Two mentions are the same concept when their term or any alias normalizes
-    alike (the identity a term lesson is cached under).
+    alike (the identity a term lesson is cached under). The user's confirmed
+    glossary is expanded too, so a Chinese term and its English original merge
+    only when the reader has actually linked them — no alias is invented here.
     """
     papers: dict[str, dict[str, Any]] = {}
     concepts: dict[str, dict[str, Any]] = {}
     known: dict[str, str] = {}
     links: list[dict[str, Any]] = []
+    expanded: dict[str, list[str]] = {}
+
+    def expand(term: str) -> list[str]:
+        # Glossary expansion is cached per unique term: the glossary file is read
+        # once per distinct name rather than once per mention across all papers.
+        if term not in expanded:
+            try:
+                expanded[term] = term_reading.names(term)
+            except (ValueError, OSError, TypeError, AttributeError):
+                expanded[term] = [term]
+        return expanded[term]
 
     def paper(key: str, title: str | None = None) -> dict[str, Any]:
-        return papers.setdefault(key, {"key": key, "title": title or key, "routed": False, "thesis": "", "type": ""})
+        return papers.setdefault(key, {"key": key, "title": title or key, "routed": False, "deepRead": False,
+                                       "thesis": "", "type": ""})
 
     def concept(term: str, aliases: list[str], kind: str = "", zh: str = "") -> dict[str, Any]:
-        signatures = [s for s in (_signature(value) for value in [term, *aliases]) if s]
+        forms = [term, *aliases, *expand(term)]
+        signatures = [s for s in (_signature(value) for value in forms) if s]
         if not signatures:
             raise ValueError("empty term")
         identifier = next((known[s] for s in signatures if s in known), signatures[0])
@@ -85,7 +102,7 @@ def build(routes: Path, analysis: Path, lessons: Path, load_analysis: Callable[[
                                                 "zh": "", "kind": "", "papers": {}, "lessons": []})
         for signature in signatures:
             known.setdefault(signature, identifier)
-        node["_forms"] = list(dict.fromkeys([*node["_forms"], term, *aliases]))
+        node["_forms"] = list(dict.fromkeys([*node["_forms"], *forms]))
         node["_meta"].setdefault(term, (kind, zh))
         node["term"] = _display_term(node["_forms"][0], node["_forms"][1:])
         node["aliases"] = sorted((form for form in node["_forms"] if form != node["term"]), key=str.casefold)
@@ -144,6 +161,25 @@ def build(routes: Path, analysis: Path, lessons: Path, load_analysis: Callable[[
                     if path.stem not in node["lessons"]:
                         node["lessons"].append(path.stem)
 
+    # Papers the reader paid to deep-read must appear even without a route or an
+    # earlier term list: their chapter lessons are kept reading, not forgotten.
+    if deep_reading_dir is not None:
+        for path in _json_files(deep_reading_dir):
+            try:
+                saved = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            versions = saved.get("versions") if isinstance(saved, dict) else None
+            if not isinstance(versions, list):
+                continue
+            sections = max((len(v.get("sections", {})) for v in versions
+                            if isinstance(v, dict) and isinstance(v.get("sections"), dict)), default=0)
+            if not sections:
+                continue
+            node = paper(path.stem, (papers_meta(path.stem) or {}).get("title") if papers_meta else None)
+            node["deepRead"] = True
+            node["readSections"] = sections
+
     for node in concepts.values():
         for key in [*node["papers"], *node["lessons"]]:
             if not papers.get(key, {}).get("routed"):
@@ -151,7 +187,7 @@ def build(routes: Path, analysis: Path, lessons: Path, load_analysis: Callable[[
     return {
         "papers": sorted(papers.values(), key=lambda p: p["title"].casefold()),
         "concepts": [{**{k: v for k, v in node.items() if not k.startswith("_")}, "kind": node["kind"] or "term",
-                      "size": len(node["papers"]) + len(node["lessons"])} for node in concepts.values()],
+                      "size": len(set(node["papers"]) | set(node["lessons"]))} for node in concepts.values()],
         "links": links,
         "relations": [{"id": k, "label": v} for k, v in reading_route.LINK_TYPES.items()],
         "kinds": [{"id": k, "label": v} for k, v in reading_route.CONCEPT_KINDS.items()] + [{"id": "term", "label": "术语"}],

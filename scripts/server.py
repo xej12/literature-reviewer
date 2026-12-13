@@ -793,8 +793,22 @@ def generate_term_lesson(key: str, term: str, force: bool = False, repair_only: 
 
 
 def memory_network() -> dict[str, Any]:
-    return memory_graph.build(ROUTE_DIR, ANALYSIS_DIR, TERM_READING_DIR, load_analysis,
-                              lambda key: {"title": load_analysis(key).get("title")})
+    # One batched read supplies titles for papers that have no analysis cache
+    # (e.g. deep-read only); guarded so a missing/demo store never breaks memory.
+    titles: dict[str, str] = {}
+    try:
+        if STORE is not None:
+            for item in STORE._all_items():
+                if isinstance(item, dict) and item.get("key"):
+                    titles[item["key"]] = item.get("title") or ""
+    except Exception:
+        titles = {}
+
+    def meta(key: str) -> dict[str, Any]:
+        return {"title": load_analysis(key).get("title") or titles.get(key) or ""}
+
+    return memory_graph.build(ROUTE_DIR, ANALYSIS_DIR, TERM_READING_DIR, load_analysis, meta,
+                              deep_reading_dir=DEEP_READING_DIR)
 
 
 def figure_region(value: Any) -> list[int] | None:
