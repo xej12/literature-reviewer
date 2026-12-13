@@ -161,13 +161,17 @@
       <header class="memory-head">
         <div><div class="eyebrow">MEMORY CHAIN</div><h2>记忆链</h2><p id="memory-counts"></p></div>
         <div class="memory-tools">
+          <div class="memory-view-toggle" role="group" aria-label="记忆链视图">
+            <button type="button" data-memory-view="layers" aria-pressed="true">层级视图</button>
+            <button type="button" data-memory-view="graph" aria-pressed="false">关系网</button>
+          </div>
           <label class="memory-search"><svg class="workspace-icon" aria-hidden="true"><use href="#workspace-icon-search"></use></svg><input id="memory-search" type="search" placeholder="搜索概念、译名或论文…" aria-label="搜索记忆链" /></label>
           <label class="memory-scope">论文<select id="memory-paper"></select></label>
         </div>
       </header>
       <p id="memory-message" class="cards-message hidden" role="status"></p>
       <div class="memory-body">
-        <div class="memory-stage"><div id="memory-legend" class="memory-legend"></div><div id="memory-canvas" class="memory-canvas"></div></div>
+        <div class="memory-stage"><div id="memory-legend" class="memory-legend"></div><div id="memory-layers" class="memory-layers" aria-label="分层记忆链"></div><div id="memory-canvas" class="memory-canvas"></div></div>
         <aside id="memory-panel" class="memory-panel" aria-label="所选内容的详情"></aside>
       </div>
     </section>

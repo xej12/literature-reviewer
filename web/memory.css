@@ -58,6 +58,49 @@
 .memory-actions .primary-button { display: inline-flex; align-items: center; padding: 9px 15px; border-radius: 8px; background: var(--reading-button); color: #fff; font-size: 12.5px; text-decoration: none; }
 .memory-actions .secondary-button { padding: 8px 14px; border: 1px solid var(--theme-border); border-radius: 8px; background: var(--theme-paper); color: var(--theme-ink); font: inherit; font-size: 12.5px; cursor: pointer; }
 .memory-actions .secondary-button:hover { border-color: var(--theme-focus); background: var(--theme-hover); }
+/* View toggle: layered (default) vs the force-directed network. */
+.memory-view-toggle { display: inline-flex; padding: 2px; border: 1px solid var(--theme-border); border-radius: 9px; background: var(--theme-paper); }
+.memory-view-toggle button { padding: 7px 13px; border: 0; border-radius: 7px; background: transparent; color: var(--theme-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.memory-view-toggle button[aria-pressed="true"] { background: var(--theme-hover); color: var(--theme-ink); font-weight: 600; }
+/* Layered view occupies the stage by default; the network takes over in graph mode. */
+.memory-layers { position: absolute; inset: 0; overflow: auto; padding: 20px 22px 40px; scrollbar-width: thin; display: flex; flex-direction: column; gap: 16px; }
+.memory-canvas { display: none; }
+.memory-legend { display: none; }
+.memory:not(.memory-graph-mode) .memory-stage { background: var(--theme-canvas); }
+.memory-graph-mode .memory-layers { display: none; }
+.memory-graph-mode .memory-canvas { display: block; }
+.memory-graph-mode .memory-legend { display: flex; }
+.memory-layer { border: 1px solid var(--theme-border); border-radius: 12px; background: var(--theme-paper); overflow: hidden; }
+.memory-layer-head { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--theme-border); background: color-mix(in srgb, var(--theme-hover) 55%, var(--theme-paper)); }
+.memory-layer-id { flex: 0 0 auto; padding: 3px 9px; border-radius: 7px; background: var(--theme-accent); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+.memory-layer-head h3 { margin: 0; font-size: 14.5px; font-weight: 650; }
+.memory-layer-head p { margin: 3px 0 0; color: var(--theme-muted); font-size: 11.5px; line-height: 1.6; }
+.memory-layer-body { padding: 14px 16px; display: grid; gap: 12px; }
+.memory-layer-links { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.memory-layer-links li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.memory-layer-links li p { flex-basis: 100%; margin: 0; color: var(--reading-text); }
+.memory-layer-links li small { color: var(--theme-muted); font-size: 10.5px; }
+.memory-arrow { color: var(--theme-muted); }
+/* Document cards (L1). */
+.memory-card { border: 1px solid var(--theme-border); border-radius: 10px; padding: 13px 15px; background: var(--theme-canvas); }
+.memory-card.stale { border-color: #d98b1f; }
+.memory-card > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.memory-card-type { padding: 2px 8px; border-radius: 999px; background: var(--theme-hover); color: var(--theme-muted); font-size: 10.5px; }
+.memory-card h4 { margin: 0; flex: 1; min-width: 200px; font-size: 13.5px; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; }
+.memory-card-badge { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--theme-border); color: var(--theme-muted); font-size: 10.5px; }
+.memory-card.full .memory-card-badge { border-color: #4f9d69; color: #4f9d69; }
+.memory-stale { padding: 2px 8px; border-radius: 999px; background: #d98b1f22; color: #b9740f; font-size: 10.5px; }
+.memory-doc { display: grid; gap: 9px; margin: 12px 0 0; }
+.memory-doc > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; }
+.memory-doc dt { color: var(--theme-muted); font-size: 11px; font-weight: 600; padding-top: 2px; }
+.memory-doc dd { margin: 0; font-size: 12.5px; line-height: 1.75; overflow-wrap: anywhere; }
+.memory-trace { margin-left: 6px; padding: 1px 9px; border: 1px solid var(--theme-border); border-radius: 999px; background: var(--theme-paper); color: var(--theme-accent); font: inherit; font-size: 10.5px; cursor: pointer; white-space: nowrap; }
+.memory-trace:hover { border-color: var(--theme-focus); background: var(--theme-hover); }
+.memory-partial { margin-left: 6px; color: var(--theme-muted); font-size: 10.5px; }
+.memory-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.memory-card-actions .secondary-button { padding: 6px 12px; border: 1px solid var(--theme-border); border-radius: 8px; background: var(--theme-paper); color: var(--theme-ink); font: inherit; font-size: 12px; text-decoration: none; cursor: pointer; }
+.memory-card-actions .secondary-button:hover { border-color: var(--theme-focus); background: var(--theme-hover); }
+.memory-source-text { margin: 12px 0 0; padding: 12px 14px; border-left: 3px solid var(--theme-accent); border-radius: 0 8px 8px 0; background: var(--theme-canvas); color: var(--reading-text); font-size: 12px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 1150px) {
   .memory-body { grid-template-columns: minmax(0, 1fr) 340px; }
   .memory-head { padding: 20px 22px 16px; }

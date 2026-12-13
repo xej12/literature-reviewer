@@ -31,6 +31,7 @@ class MemoryLayersTests(unittest.TestCase):
         self.corpus = deep.build_corpus(self.item, "PDF", PAGES)
         self.store = Mock()
         self.store._all_items.return_value = [self.item]
+        self.store.deep_corpus.return_value = (self.item, self.corpus)
         for name, target in (("STORE", self.store), ("ROUTE_DIR", self.directory / "routes"),
                              ("DEEP_READING_DIR", self.directory / "deep"),
                              ("TERM_READING_DIR", self.directory / "terms"),
@@ -103,6 +104,46 @@ class MemoryLayersTests(unittest.TestCase):
         self.assertEqual(card["completeness"], "partial")
         self.assertTrue(card["sources"]["route"])
         self.assertGreaterEqual(len(card["sections"]), 2)
+
+    def test_trace_resolves_chunk_from_route_sources(self):
+        self._store_route({"question": {"text": "问题。", "sourceIds": ["P0001C001"]}})
+        hit = layers.trace("TEST", "P0018C001", server.ROUTE_DIR, server.DEEP_READING_DIR)
+        self.assertTrue(hit["found"])
+        self.assertEqual((hit["page"], hit["origin"]), (18, "route"))
+        self.assertTrue(hit["text"])
+        self.assertFalse(layers.trace("TEST", "P9999C999", server.ROUTE_DIR, server.DEEP_READING_DIR)["found"])
+
+    def test_trace_resolves_chunk_from_lesson_sources(self):
+        deep.save_section(server.DEEP_READING_DIR, "TEST", self.corpus, "overview",
+                          {"title": "导览", "blocks": [{"title": "x", "body": "y",
+                           "sources": [{"id": "P0002C001", "page": 2, "text": "原文片段"}]}]})
+        hit = layers.trace("TEST", "P0002C001", server.ROUTE_DIR, server.DEEP_READING_DIR)
+        self.assertTrue(hit["found"])
+        self.assertEqual((hit["page"], hit["origin"], hit["section"]), (2, "lesson", "overview"))
+
+    def test_deep_reading_state_index_and_section_are_free(self):
+        deep.save_section(server.DEEP_READING_DIR, "TEST", self.corpus, "overview",
+                          {"title": "阅读导览", "intro": "建立主线。", "blocks": [{"title": "x", "body": "y"}]})
+        ws = server.reading_workspace()
+        index = server.lessons.deep_reading_state(ws, "TEST")
+        self.assertEqual(index["sections"][0]["id"], "overview")
+        one = server.lessons.deep_reading_state(ws, "TEST", "overview")
+        self.assertTrue(one["found"])
+        self.assertEqual(one["lesson"]["intro"], "建立主线。")
+        self.assertFalse(server.lessons.deep_reading_state(ws, "TEST", "nope")["found"])
+
+    def test_layers_view_assembles_cards_concepts_and_stale(self):
+        self._store_route({
+            "question": {"text": "问题。", "sourceIds": ["P0001C001"]},
+            "methods": {"text": "方法。", "sourceIds": ["P0002C001"]},
+            "findings": {"text": "结论。", "sourceIds": ["P0003C001"]},
+            "limitations": {"text": "局限。", "sourceIds": ["P0004C001"]}})
+        view = server.memory_layers_view()
+        self.assertEqual(len(view["layers"]), 5)
+        self.assertIn("concepts", view)
+        card = next(c for c in view["papers"] if c["paper"] == "TEST")
+        self.assertEqual(card["completeness"], "full")
+        self.assertFalse(card["stale"])  # route matches the current corpus fingerprint
 
 
 if __name__ == "__main__":

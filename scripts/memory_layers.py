@@ -105,3 +105,24 @@ def cards(keys: list[str], routes: Path, deep_reading_dir: Path, load_analysis: 
         title = (papers_meta(key) or {}).get("title") if papers_meta else None
         out.append(document_card(key, routes, deep_reading_dir, load_analysis, title))
     return sorted(out, key=lambda c: c["title"].casefold())
+
+
+def trace(key: str, chunk: str, routes: Path, deep_reading_dir: Path) -> dict[str, Any]:
+    """Resolve a chunk ID back to its page and original text using saved sources.
+
+    Free and local: the route's concept sources and the lessons' block sources
+    already carry {id, page, text}, so no PDF is re-read to audit a citation.
+    """
+    plan = reading_route.latest_plan(routes, key) or {}
+    for concept in plan.get("concepts", []):
+        for source in concept.get("sources", []):
+            if source.get("id") == chunk:
+                return {"paper": key, "chunk": chunk, "page": source.get("page"),
+                        "text": source.get("text", ""), "found": True, "origin": "route"}
+    for sid, lesson in _deepest_sections(deep_reading_dir, key).items():
+        for block in lesson.get("blocks", []):
+            for source in block.get("sources", []):
+                if source.get("id") == chunk:
+                    return {"paper": key, "chunk": chunk, "page": source.get("page"),
+                            "text": source.get("text", ""), "found": True, "origin": "lesson", "section": sid}
+    return {"paper": key, "chunk": chunk, "found": False}

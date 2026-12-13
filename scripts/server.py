@@ -812,6 +812,31 @@ def memory_network() -> dict[str, Any]:
                               deep_reading_dir=DEEP_READING_DIR)
 
 
+def memory_layers_view() -> dict[str, Any]:
+    """The layered memory view (L0–L4): free assembly of document cards plus the
+    concept network. L2 topic synthesis and L4 cross-paper edges arrive in P3;
+    here L1 cards and L3 concepts are built from saved files at no token cost."""
+    graph = memory_network()
+    titles = {p["key"]: p["title"] for p in graph["papers"]}
+    cards = memory_layers.cards([p["key"] for p in graph["papers"]], ROUTE_DIR, DEEP_READING_DIR,
+                                load_analysis, lambda key: {"title": titles.get(key, "")})
+    for card in cards:
+        stale = False
+        if card["sources"]["route"] and STORE is not None:
+            try:
+                _, corpus = STORE.deep_corpus(card["paper"])
+                stale = reading_route.current(ROUTE_DIR, card["paper"], corpus).get("plan") is None
+            except (ValueError, OSError):
+                stale = False  # cannot verify the current PDF; do not claim staleness
+        card["stale"] = stale
+    return {"papers": cards, "concepts": graph["concepts"], "links": graph["links"],
+            "relations": graph["relations"], "kinds": graph["kinds"],
+            "layers": [{"id": "L0", "label": "原始资料"}, {"id": "L1", "label": "文档级"},
+                       {"id": "L2", "label": "主题级"}, {"id": "L3", "label": "概念级"},
+                       {"id": "L4", "label": "跨文献关联"}],
+            "glossaryVersion": memory_layers.translation.glossary()["version"]}
+
+
 def figure_region(value: Any) -> list[int] | None:
     if value is None:
         return None
@@ -1143,6 +1168,17 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/memory":
                 self.send_json(memory_network())
                 return
+            if path == "/api/memory/layers":
+                self.send_json(memory_layers_view())
+                return
+            if path == "/api/memory/trace":
+                paper = params.get("paper", [""])[0].strip()
+                chunk = params.get("chunk", [""])[0].strip()
+                if not re.fullmatch(r"[A-Z0-9]{8}", paper) or not re.fullmatch(r"P\d{4}C\d{3}", chunk):
+                    self.send_json({"error": "无效的论文键或片段编号"}, HTTPStatus.BAD_REQUEST)
+                    return
+                self.send_json(memory_layers.trace(paper, chunk, ROUTE_DIR, DEEP_READING_DIR))
+                return
             match = re.fullmatch(r"/api/items/([A-Z0-9]+)/route", path)
             if match:
                 if STORE is None:
@@ -1154,6 +1190,11 @@ class Handler(BaseHTTPRequestHandler):
                 if STORE is None:
                     raise RuntimeError(STARTUP_ERROR)
                 self.send_json(term_reading_state(match.group(1), params.get('term', [''])[0]))
+                return
+            match = re.fullmatch(r"/api/items/([A-Z0-9]+)/deep-reading", path)
+            if match:
+                self.send_json(lessons.deep_reading_state(reading_workspace(), match.group(1),
+                                                           params.get('section', [''])[0].strip()))
                 return
             match = re.fullmatch(r"/api/items/([A-Z0-9]+)", path)
             if match:

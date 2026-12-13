@@ -142,6 +142,26 @@ def route_state(workspace: Workspace, key: str) -> dict[str, Any]:
     return response
 
 
+def deep_reading_state(workspace: Workspace, key: str, section: str = "") -> dict[str, Any]:
+    """Free, on-demand access to a saved chapter lesson (the GET SKILL.md promises).
+
+    Reads only saved files; never rebuilds the corpus or calls a model. Without a
+    section it returns the section index; with one, just that lesson's body.
+    """
+    saved = deep_reading.load(workspace.lessons, key)
+    versions = saved.get("versions", []) if isinstance(saved, dict) else []
+    best = max((v for v in versions if isinstance(v, dict) and isinstance(v.get("sections"), dict)),
+               key=lambda v: len(v["sections"]), default=None)
+    sections = best.get("sections", {}) if best else {}
+    fingerprint = best.get("fingerprint") if best else None
+    if section:
+        lesson = sections.get(section)
+        return {"section": section, "lesson": lesson, "found": lesson is not None, "fingerprint": fingerprint}
+    index = [{"id": sid, "title": lesson.get("title", sid), "intro": lesson.get("intro", ""),
+              "blocks": len(lesson.get("blocks", []))} for sid, lesson in sections.items() if isinstance(lesson, dict)]
+    return {"sections": index, "fingerprint": fingerprint}
+
+
 def finish_route(workspace: Workspace, key: str, corpus: dict[str, Any], draft: dict[str, Any], cached: bool = False) -> dict[str, Any]:
     try:
         if draft.get("responseFormatError"):

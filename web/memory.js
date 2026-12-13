@@ -4,7 +4,7 @@ const MEMORY_COLORS = {prerequisite: '#6b7fd7', core: '#8b5cf6', method: '#0e9f8
   'part-of': '#0e9f8a', 'leads-to': '#8b5cf6', contrasts: '#c94f6d', supports: '#4f9d69', applies: '#d98b1f'};
 const MEMORY_KIND_LABELS = {prerequisite: '前置', core: '核心', method: '方法', evidence: '证据', result: '结论', term: '术语'};
 const MEMORY_RELATION_LABELS = {prerequisite: '前置', 'part-of': '组成', 'leads-to': '导出', contrasts: '对比', supports: '支持', applies: '应用', mentions: '讲到'};
-const memory = {data: null, graph: null, nodes: [], links: [], query: '', paper: '', types: new Set(), selected: null, hover: null, request: 0, fitted: false};
+const memory = {data: null, layersData: null, view: 'layers', graph: null, nodes: [], links: [], query: '', paper: '', types: new Set(), selected: null, hover: null, request: 0, fitted: false};
 let memoryLibraryPromise = null;
 
 function memoryMessage(message = '', failed = false) {
@@ -37,26 +37,48 @@ async function memoryRoute() {
   const request = ++memory.request;
   memory.paper = new URLSearchParams(location.hash.split('?')[1] || '').get('paper') || '';
   $('#memory-canvas').innerHTML = '';
+  $('#memory-layers').innerHTML = '';
   $('#memory-panel').innerHTML = '<p class="desk-loading" role="status">正在读取…</p>';
   memoryMessage('正在汇合各篇论文的阅读路线…');
   try {
-    const data = await getJson('/api/memory');
+    const layers = await getJson('/api/memory/layers');
     if (request !== memory.request) return;
-    memory.data = data;
-    memory.types = new Set(data.relations.map(r => r.id));
+    memory.layersData = layers;
+    // The graph view reuses the same assembly; map document cards back to paper nodes.
+    memory.data = {
+      papers: layers.papers.map(c => ({key: c.paper, title: c.title, type: c.type, thesis: c.thesis,
+        routed: c.sources.route, deepRead: c.sources.deepReading})),
+      concepts: layers.concepts, links: layers.links, relations: layers.relations, kinds: layers.kinds
+    };
+    memory.types = new Set(layers.relations.map(r => r.id));
     renderMemoryShell();
-    if (!data.concepts.length) {
-      $('#memory-canvas').innerHTML = `<div class="memory-empty"><h3>记忆链会随着阅读生长</h3><p>每为一篇论文规划阅读路线，这篇论文的概念和它们之间的关系就会加入这里。同一个概念出现在多篇论文里时，它会成为连接这些论文的结点。</p><button class="primary-button" data-memory-library>去文献库选一篇论文</button></div>`;
+    if (!layers.concepts.length && !layers.papers.length) {
+      $('#memory-layers').innerHTML = `<div class="memory-empty"><h3>记忆链会随着阅读生长</h3><p>每为一篇论文规划阅读路线，这篇论文的概念和它们之间的关系就会加入这里。同一个概念出现在多篇论文里时，它会成为连接这些论文的结点。</p><button class="primary-button" data-memory-library>去文献库选一篇论文</button></div>`;
       $('#memory-panel').innerHTML = '';
       memoryMessage('');
       return;
     }
-    await memoryLibrary();
-    if (request !== memory.request) return;
-    memorySetScope(memory.paper);
+    memoryApplyView();
+    if (memory.view === 'graph') {
+      await memoryLibrary();
+      if (request !== memory.request) return;
+      memorySetScope(memory.paper);
+    }
     memoryMessage('');
   } catch (error) {
     if (request === memory.request) memoryMessage(`读取记忆链失败：${error.message}`, true);
+  }
+}
+
+function memoryApplyView() {
+  const graphMode = memory.view === 'graph';
+  $('#memory-workspace').classList.toggle('memory-graph-mode', graphMode);
+  document.querySelectorAll('[data-memory-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.memoryView === memory.view)));
+  if (graphMode) {
+    memoryLibrary().then(() => { if (memory.view === 'graph') memorySetScope(memory.paper); });
+  } else {
+    memory.graph?.pauseAnimation();
+    renderMemoryLayers();
   }
 }
 
@@ -69,6 +91,83 @@ function renderMemoryShell() {
   $('#memory-legend').innerHTML = `<div class="memory-kinds">${Object.entries(MEMORY_KIND_LABELS).map(([kind, label]) => `<span><i style="--hue:${MEMORY_COLORS[kind]}"></i>${label}</span>`).join('')}</div>
     <div class="memory-relations" role="group" aria-label="显示的关系类型">${data.relations.map(r => `<button type="button" data-memory-type="${r.id}" aria-pressed="${memory.types.has(r.id)}" style="--hue:${MEMORY_COLORS[r.id] || MEMORY_COLORS.term}">${escapeHtml(r.label)}</button>`).join('')}</div>`;
   $('#memory-search').value = memory.query;
+}
+
+/* The layered view (default): five stacked layers, each conclusion traceable down
+   to the original PDF. L1 document cards and L3 concepts are assembled for free;
+   L2 topic synthesis and cross-paper L4 edges arrive with P3. */
+const MEMORY_DOC_LABELS = {question: '研究问题', methods: '方法', findings: '结论', limitations: '局限'};
+const MEMORY_COMPLETENESS = {full: '完整', partial: '部分', minimal: '仅章节'};
+
+function memoryLayer(id, label, hint, body) {
+  return `<section class="memory-layer" data-layer="${id}"><header class="memory-layer-head"><span class="memory-layer-id">${id}</span><div><h3>${label}</h3><p>${hint}</p></div></header><div class="memory-layer-body">${body}</div></section>`;
+}
+
+function memoryCardHtml(card) {
+  const doc = ['question', 'methods', 'findings', 'limitations'].map(field => {
+    const value = card.document[field];
+    if (!value) return '';
+    const trace = value.sourceIds?.length
+      ? value.sourceIds.map(id => `<button class="memory-trace" data-trace-paper="${escapeHtml(card.paper)}" data-trace-chunk="${escapeHtml(id)}">回到原文</button>`).join('')
+      : (value.partial ? '<span class="memory-partial">仅论文级</span>' : '');
+    return `<div><dt>${MEMORY_DOC_LABELS[field]}</dt><dd>${escapeHtml(value.text)} ${trace}</dd></div>`;
+  }).join('');
+  return `<article class="memory-card ${card.completeness}${card.stale ? ' stale' : ''}">
+    <header><span class="memory-card-type">${escapeHtml(card.type || '论文')}</span><h4>${escapeHtml(card.title)}</h4>
+      <span class="memory-card-badge">${MEMORY_COMPLETENESS[card.completeness] || card.completeness}</span>
+      ${card.stale ? '<span class="memory-stale">输入已变化</span>' : ''}</header>
+    ${card.thesis ? `<p class="memory-thesis">${escapeHtml(card.thesis)}</p>` : ''}
+    ${doc ? `<dl class="memory-doc">${doc}</dl>` : '<p class="memory-hint">这篇还没有文档级卡片；打开阅读台规划路线后即可免费装配。</p>'}
+    <div class="memory-card-actions"><a class="secondary-button" href="#/read/${encodeURIComponent(card.paper)}">打开阅读台</a><button class="secondary-button" data-memory-scope="${escapeHtml(card.paper)}">只看本篇</button></div>
+  </article>`;
+}
+
+function memoryLinkHtml(link, data) {
+  const term = id => data.concepts.find(c => c.id === id)?.term || id;
+  const title = key => data.papers.find(p => p.paper === key)?.title || key;
+  return `<li><span class="memory-rel" style="--hue:${MEMORY_COLORS[link.type] || MEMORY_COLORS.term}">${MEMORY_RELATION_LABELS[link.type] || link.type}</span>
+    <button class="memory-chip" data-memory-node="c:${escapeHtml(link.source)}"><span lang="en">${escapeHtml(term(link.source))}</span></button><span class="memory-arrow">→</span>
+    <button class="memory-chip" data-memory-node="c:${escapeHtml(link.target)}"><span lang="en">${escapeHtml(term(link.target))}</span></button>
+    ${link.fact ? `<p>${escapeHtml(link.fact)}</p>` : ''}<small>${escapeHtml(title(link.paper))}</small></li>`;
+}
+
+function renderMemoryLayers() {
+  const data = memory.layersData;
+  if (!data) return;
+  const query = memory.query.toLowerCase();
+  const papers = (memory.paper ? data.papers.filter(c => c.paper === memory.paper) : data.papers)
+    .filter(c => !query || `${c.title} ${c.thesis}`.toLowerCase().includes(query));
+  const concepts = data.concepts.filter(c => (!memory.paper || c.papers[memory.paper] || c.lessons.includes(memory.paper))
+    && (!query || [c.term, c.zh, ...c.aliases].join(' ').toLowerCase().includes(query)));
+  const links = data.links.filter(l => !memory.paper || l.paper === memory.paper);
+  const cardHtml = papers.map(memoryCardHtml).join('') || '<p class="memory-hint">尚无文档卡片。</p>';
+  const conceptHtml = concepts.map(c => `<button class="memory-chip" data-memory-node="c:${escapeHtml(c.id)}">${memoryDot(c.kind)}<span lang="en">${escapeHtml(c.term)}</span>${c.zh ? `<small>${escapeHtml(c.zh)}</small>` : ''}<small>${c.size} 篇</small></button>`).join('') || '<p class="memory-hint">尚无概念。</p>';
+  const linkHtml = links.map(l => memoryLinkHtml(l, data)).join('') || '<p class="memory-hint">尚无关系。规划阅读路线后概念间的关系会出现在这里；跨文献边将在主题综合（P3）引入。</p>';
+  $('#memory-layers').innerHTML =
+    memoryLayer('L4', '跨文献关联', '类型化关系：支持 / 导出 / 组成 / 对比，两端都可溯源。', `<ul class="memory-layer-links">${linkHtml}</ul>`) +
+    memoryLayer('L3', '概念级记忆', '这个领域怎样理解某件事：概念在各篇中的含义与跨篇信号。', `<div class="memory-chips">${conceptHtml}</div>`) +
+    memoryLayer('L2', '主题级记忆', '这些文章共同说明了什么：共识 / 争议 / 方法比较 / 脉络。', '<p class="memory-hint">主题综合将在 P3 引入（显式付费、可缓存、可失效）。当前先免费装配文档级与概念级。</p>') +
+    memoryLayer('L1', '文档级记忆', '这篇文章说了什么：研究问题 / 方法 / 结论 / 局限，逐条可回到原文。', cardHtml) +
+    memoryLayer('L0', '原始资料', 'PDF 页文本与确定性片段（P####C###）。上层每条结论沿引用链回到这里。', '<p class="memory-hint">点击上层结论的「回到原文」即可定位到具体页与片段。</p>');
+  $('#memory-panel').innerHTML = `<div class="memory-kicker">层级视图</div><h3>${memory.paper ? escapeHtml(data.papers.find(p => p.paper === memory.paper)?.title || memory.paper) : '五层记忆'}</h3>
+    <p class="memory-hint">自上而下：跨文献关联 → 概念 → 主题 → 文档 → 原始资料。点击文档卡片里的「回到原文」沿引用链定位到 PDF 页；点击概念查看它在各篇中的含义。切换到「关系网」可看力导向图。</p>`;
+}
+
+async function memoryTrace(paper, chunk) {
+  $('#memory-panel').innerHTML = '<p class="desk-loading" role="status">正在定位原文…</p>';
+  try {
+    const trace = await getJson(`/api/memory/trace?paper=${encodeURIComponent(paper)}&chunk=${encodeURIComponent(chunk)}`);
+    if (trace.found) {
+      $('#memory-panel').innerHTML = `<div class="memory-kicker">原始资料 · L0</div><h3>第 ${trace.page} 页</h3>
+        <p class="memory-hint">片段 ${escapeHtml(chunk)} · 来源 ${trace.origin === 'route' ? '阅读路线' : '章节讲解'}</p>
+        <blockquote class="memory-source-text">${escapeHtml(trace.text)}</blockquote>
+        <div class="memory-actions"><a class="primary-button" href="#/read/${encodeURIComponent(paper)}?page=${trace.page}">回到原文第 ${trace.page} 页</a></div>`;
+    } else {
+      $('#memory-panel').innerHTML = `<p class="memory-hint">未能在已保存的来源中定位片段 ${escapeHtml(chunk)}。</p>`;
+    }
+  } catch (error) {
+    $('#memory-panel').innerHTML = `<p class="memory-hint failed">定位失败：${escapeHtml(error.message)}</p>`;
+  }
 }
 
 /* One network per scope: every concept, or the concepts of one paper with the paper in the middle. */
@@ -283,8 +382,23 @@ $('#memory-workspace').addEventListener('click', event => {
   if (!button) return;
   const href = button.getAttribute('href');
   if (href?.startsWith('#/')) { event.preventDefault(); go(href); return; }
-  if (button.dataset.memoryNode) return memorySelect(button.dataset.memoryNode, true);
-  if (button.dataset.memoryScope !== undefined) { history.replaceState(null, '', `#/memory${button.dataset.memoryScope ? `?paper=${encodeURIComponent(button.dataset.memoryScope)}` : ''}`); memorySetScope(button.dataset.memoryScope); return; }
+  if (button.dataset.memoryView) { memory.view = button.dataset.memoryView; memoryApplyView(); return; }
+  if (button.dataset.tracePaper) { memoryTrace(button.dataset.tracePaper, button.dataset.traceChunk); return; }
+  if (button.dataset.memoryNode) {
+    if (memory.view === 'layers') {
+      const concept = memory.data.concepts.find(c => `c:${c.id}` === button.dataset.memoryNode);
+      if (concept) renderMemoryPanel({concept});
+      return;
+    }
+    return memorySelect(button.dataset.memoryNode, true);
+  }
+  if (button.dataset.memoryScope !== undefined) {
+    history.replaceState(null, '', `#/memory${button.dataset.memoryScope ? `?paper=${encodeURIComponent(button.dataset.memoryScope)}` : ''}`);
+    memory.paper = button.dataset.memoryScope;
+    $('#memory-paper').value = memory.paper;
+    if (memory.view === 'layers') renderMemoryLayers(); else memorySetScope(button.dataset.memoryScope);
+    return;
+  }
   if (button.dataset.memoryType) {
     const type = button.dataset.memoryType;
     memory.types[memory.types.has(type) ? 'delete' : 'add'](type);
@@ -297,7 +411,8 @@ $('#memory-workspace').addEventListener('click', event => {
 
 $('#memory-paper').addEventListener('change', event => {
   history.replaceState(null, '', `#/memory${event.target.value ? `?paper=${encodeURIComponent(event.target.value)}` : ''}`);
-  memorySetScope(event.target.value);
+  memory.paper = event.target.value;
+  if (memory.view === 'layers') renderMemoryLayers(); else memorySetScope(event.target.value);
 });
 
 let memorySearchTimer;
@@ -305,6 +420,7 @@ $('#memory-search').addEventListener('input', event => {
   clearTimeout(memorySearchTimer);
   memorySearchTimer = setTimeout(() => {
     memory.query = event.target.value.trim();
+    if (memory.view === 'layers') { renderMemoryLayers(); return; }
     memory.graph?.resumeAnimation();
     const first = memory.query && memory.nodes.find(node => memoryMatches(node));
     if (first) memory.graph.centerAt(first.x, first.y, 600);
