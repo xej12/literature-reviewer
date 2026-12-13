@@ -70,7 +70,7 @@
 .memory-graph-mode .memory-layers { display: none; }
 .memory-graph-mode .memory-canvas { display: block; }
 .memory-graph-mode .memory-legend { display: flex; }
-.memory-layer { border: 1px solid var(--theme-border); border-radius: 12px; background: var(--theme-paper); overflow: hidden; }
+.memory-layer { flex: 0 0 auto; border: 1px solid var(--theme-border); border-radius: 12px; background: var(--theme-paper); overflow: hidden; }
 .memory-layer-head { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--theme-border); background: color-mix(in srgb, var(--theme-hover) 55%, var(--theme-paper)); }
 .memory-layer-id { flex: 0 0 auto; padding: 3px 9px; border-radius: 7px; background: var(--theme-accent); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .04em; }
 .memory-layer-head h3 { margin: 0; font-size: 14.5px; font-weight: 650; }
@@ -115,3 +115,29 @@
   .memory-scope { flex: 1; min-width: 0; }
   .memory-scope select { max-width: none; width: 100%; }
 }
+
+/* L2 topic synthesis + L4 cross-paper ledger */
+.memory-syntheses { display: grid; gap: 8px; margin-bottom: 10px; }
+.memory-synthesis { text-align: left; border: 1px solid var(--theme-border); border-radius: 10px; padding: 10px 12px; background: var(--theme-paper); cursor: pointer; display: grid; gap: 4px; }
+.memory-synthesis:hover { border-color: var(--theme-muted); }
+.memory-synthesis small { color: var(--theme-muted); }
+.memory-synthesis-create { border: 1px dashed var(--theme-border); border-radius: 10px; padding: 8px 12px; }
+.memory-synthesis-create summary { cursor: pointer; color: var(--theme-muted); }
+.memory-synthesis-form { display: grid; gap: 10px; margin-top: 10px; }
+.memory-synthesis-form input[type="text"] { width: 100%; box-sizing: border-box; }
+.memory-synthesis-papers { display: grid; gap: 6px; max-height: 180px; overflow: auto; }
+.memory-synthesis-papers label { display: flex; gap: 8px; align-items: baseline; font-size: .9rem; }
+.memory-stale-banner { border: 1px solid var(--theme-border); border-radius: 8px; padding: 8px 10px; color: var(--theme-muted); background: var(--theme-paper); }
+.memory-claims, .memory-edges { list-style: none; margin: 6px 0 12px; padding: 0; display: grid; gap: 10px; }
+.memory-claims li, .memory-edge { border: 1px solid var(--theme-border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.memory-claims p, .memory-edge p { margin: 0; }
+.memory-basis { font-size: .75rem; color: var(--theme-muted); border: 1px solid var(--theme-border); border-radius: 6px; padding: 1px 6px; }
+.memory-edge-sources { display: flex; flex-wrap: wrap; gap: 6px; }
+.memory-edge-source { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: .8rem; color: var(--theme-muted); }
+.memory-edge strong { font-size: .95rem; }
+.memory-edge > small { color: var(--theme-muted); }
+.memory-edge-status { font-size: .78rem; }
+.memory-edge-confirmed .memory-edge-status { color: var(--theme-ink); font-weight: 600; }
+.memory-edge-rejected { opacity: .6; }
+.memory-edge-actions { display: flex; gap: 8px; align-items: center; }
+.memory-cross { color: var(--theme-muted); font-style: italic; }

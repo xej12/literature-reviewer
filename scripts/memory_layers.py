@@ -87,7 +87,7 @@ def document_card(key: str, routes: Path, deep_reading_dir: Path, load_analysis:
     else:
         completeness = "minimal"
 
-    fingerprints = {"route": plan.get("fingerprint", ""), "summary": analysis.get("updatedAt", ""),
+    fingerprints = {"route": reading_route.latest_fingerprint(routes, key), "summary": analysis.get("updatedAt", ""),
                     "glossary": translation.glossary()["version"],
                     "deepReading": bool(deep_sections)}
     return {"paper": key, "title": paper_title, "type": plan.get("type", ""), "thesis": plan.get("thesis", ""),

@@ -40,6 +40,7 @@ import figure_reading
 import lessons
 import memory_graph
 import memory_layers
+import synthesis
 import request_jobs
 import cards
 import discovery
@@ -57,6 +58,7 @@ ANALYSIS_DIR = SKILL_DIR / "data" / "analysis"
 DEEP_READING_DIR = SKILL_DIR / "data" / "deep-reading"
 TERM_READING_DIR = SKILL_DIR / "data" / "term-reading"
 ROUTE_DIR = SKILL_DIR / "data" / "routes"
+SYNTHESIS_DIR = SKILL_DIR / "data" / "synthesis"
 CARDS_DIR = SKILL_DIR / "data" / "cards"
 DEFAULT_PORT = int(os.environ.get("LITERATURE_REVIEWER_PORT", "8765"))
 APP_INSTANCE = os.environ.get('LITERATURE_REVIEWER_INSTANCE') or uuid.uuid4().hex
@@ -756,6 +758,46 @@ def reading_workspace() -> lessons.Workspace:
                              model_config=model_config, analysis=load_analysis)
 
 
+def synthesis_workspace() -> synthesis.Workspace:
+    def title(key: str) -> str:
+        cached = load_analysis(key).get("title")
+        if cached:
+            return cached
+        try:
+            item = STORE.item(key) if STORE is not None else None
+            return (item or {}).get("title") or key
+        except Exception:
+            return key
+    return synthesis.Workspace(routes=ROUTE_DIR, deep=DEEP_READING_DIR, directory=SYNTHESIS_DIR,
+                               load_analysis=load_analysis, model_config=model_config, titles=title)
+
+
+def _corpus_fingerprint(key: str) -> str | None:
+    try:
+        _, corpus = STORE.deep_corpus(key)
+        return corpus["fingerprint"]
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+def synthesis_index() -> list[dict[str, Any]]:
+    return synthesis.index(synthesis_workspace(), _corpus_fingerprint)
+
+
+def synthesis_state(identifier: str) -> dict[str, Any]:
+    return synthesis.state(synthesis_workspace(), identifier, _corpus_fingerprint)
+
+
+def generate_synthesis(papers: Any, title: str = "", force: bool = False, repair_only: bool = False) -> dict[str, Any]:
+    return synthesis.generate(synthesis_workspace(), papers, title, force, repair_only)
+
+
+def decide_synthesis_edge(identifier: str, edge_id: Any, action: Any) -> dict[str, Any]:
+    if not isinstance(edge_id, str) or not re.fullmatch(r"e\d{1,3}", edge_id):
+        raise ValueError("未知的关系编号。")
+    return synthesis.decide(synthesis_workspace(), identifier, edge_id, str(action))
+
+
 def route_state(key: str) -> dict[str, Any]:
     return lessons.route_state(reading_workspace(), key)
 
@@ -789,7 +831,7 @@ def _memory_signature():
     """File-level signature of the memory inputs; any save changes it, so the
     cached graph is reused only while nothing was written (idle polling is free)."""
     parts = []
-    for directory in (ROUTE_DIR, ANALYSIS_DIR, TERM_READING_DIR, DEEP_READING_DIR):
+    for directory in (ROUTE_DIR, ANALYSIS_DIR, TERM_READING_DIR, DEEP_READING_DIR, SYNTHESIS_DIR):
         if directory is not None and directory.is_dir():
             for path in sorted(directory.glob("*.json")):
                 stat = path.stat()
@@ -820,6 +862,9 @@ def memory_network() -> dict[str, Any]:
 
     graph = memory_graph.build(ROUTE_DIR, ANALYSIS_DIR, TERM_READING_DIR, load_analysis, meta,
                               deep_reading_dir=DEEP_READING_DIR)
+    # Confirmed cross-paper edges join the network; proposed/rejected ones stay
+    # in the synthesis ledger until the reader decides.
+    graph["links"] = graph["links"] + synthesis.confirmed_links(synthesis_workspace(), graph["concepts"])
     _memory_cache.update(sig=sig, graph=graph)
     return graph
 
@@ -843,6 +888,7 @@ def memory_layers_view() -> dict[str, Any]:
         card["stale"] = stale
     return {"papers": cards, "concepts": graph["concepts"], "links": graph["links"],
             "relations": graph["relations"], "kinds": graph["kinds"],
+            "syntheses": synthesis_index(),
             "layers": [{"id": "L0", "label": "原始资料"}, {"id": "L1", "label": "文档级"},
                        {"id": "L2", "label": "主题级"}, {"id": "L3", "label": "概念级"},
                        {"id": "L4", "label": "跨文献关联"}],
@@ -1191,6 +1237,13 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self.send_json(memory_layers.trace(paper, chunk, ROUTE_DIR, DEEP_READING_DIR))
                 return
+            if path == "/api/synthesis":
+                self.send_json({"topics": synthesis_index()})
+                return
+            match = re.fullmatch(r"/api/synthesis/(t-[0-9a-f]{10})", path)
+            if match:
+                self.send_json(synthesis_state(match.group(1)))
+                return
             match = re.fullmatch(r"/api/items/([A-Z0-9]+)/route", path)
             if match:
                 if STORE is None:
@@ -1333,6 +1386,34 @@ class Handler(BaseHTTPRequestHandler):
     def handle_post(self) -> None:
         parsed = urlparse(self.path)
         path = unquote(parsed.path)
+        synthesis_match = re.fullmatch(r"/api/synthesis(?:/(t-[0-9a-f]{10})/edge)?", path)
+        if synthesis_match:
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 20_000:
+                    raise ValueError("请求为空或过大，请刷新页面后重试。")
+                payload = json.loads(self.read_body().decode("utf-8"))
+                if not isinstance(payload, dict) or any(not isinstance(payload.get(option, False), bool) for option in ('force', 'repairOnly')):
+                    raise ValueError("请提供正确的生成选项")
+                if synthesis_match.group(1):
+                    # Deciding a proposed edge is free and works on saved results.
+                    self.send_json(decide_synthesis_edge(synthesis_match.group(1), payload.get("edgeId"), payload.get("action")))
+                    return
+                if STORE is None:
+                    raise RuntimeError(STARTUP_ERROR)
+                if getattr(STORE, "demo", False) is True:
+                    raise RuntimeError("示例模式只用于体验界面，不调用模型；请连接自己的 Zotero 后再做主题综合。")
+                self.send_json(generate_synthesis(payload.get("papers"), str(payload.get("title") or ""),
+                                                  payload.get("force", False), payload.get("repairOnly", False)))
+            except FileNotFoundError as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            except ValueError as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            except request_jobs.Cancelled:
+                raise
+            except RuntimeError as exc:
+                self.send_json({"error": str(exc)}, HTTPStatus.FAILED_DEPENDENCY)
+            return
         discovery_match = re.fullmatch(r'/api/items/([A-Z0-9]+)/discovery', path)
         joint_feedback = re.fullmatch(r'/api/discovery/groups/([a-f0-9]{64})/feedback', path)
         if path in ('/api/discovery/settings', '/api/discovery/groups', '/api/discovery/export') or discovery_match or joint_feedback:

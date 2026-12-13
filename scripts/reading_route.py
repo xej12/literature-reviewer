@@ -236,6 +236,13 @@ def latest_plan(directory, key):
     return max(planned, key=lambda v: v["plan"].get("generatedAt", ""))["plan"] if planned else None
 
 
+def latest_fingerprint(directory, key):
+    """The PDF fingerprint the newest saved route was built from (versions carry
+    it; the plan object itself does not)."""
+    planned = [v for v in load(directory, key)["versions"] if v.get("plan")]
+    return max(planned, key=lambda v: v["plan"].get("generatedAt", "")).get("fingerprint", "") if planned else ""
+
+
 def store(directory, key, corpus, plan=None, draft=None):
     # Callers hold the route lock; a short write lock keeps saves from other
     # generations on this paper from interleaving.

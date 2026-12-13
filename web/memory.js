@@ -93,7 +93,8 @@ function renderMemoryShell() {
 
 /* The layered view (default): five stacked layers, each conclusion traceable down
    to the original PDF. L1 document cards and L3 concepts are assembled for free;
-   L2 topic synthesis and cross-paper L4 edges arrive with P3. */
+   L2 topic synthesis is one explicit paid call over saved cards, and L4 holds
+   both intra-paper relations and reader-confirmed cross-paper edges. */
 const MEMORY_DOC_LABELS = {question: '研究问题', methods: '方法', findings: '结论', limitations: '局限'};
 const MEMORY_COMPLETENESS = {full: '完整', partial: '部分', minimal: '仅章节'};
 
@@ -123,10 +124,13 @@ function memoryCardHtml(card) {
 function memoryLinkHtml(link, data) {
   const term = id => data.concepts.find(c => c.id === id)?.term || id;
   const title = key => data.papers.find(p => p.paper === key)?.title || key;
+  const origin = link.cross
+    ? `<small class="memory-cross">跨文献 · ${link.papers.map(k => escapeHtml(title(k))).join(' ↔ ')}</small>`
+    : `<small>${escapeHtml(title(link.paper))}</small>`;
   return `<li><span class="memory-rel" style="--hue:${MEMORY_COLORS[link.type] || MEMORY_COLORS.term}">${MEMORY_RELATION_LABELS[link.type] || link.type}</span>
     <button class="memory-chip" data-memory-node="c:${escapeHtml(link.source)}"><span lang="en">${escapeHtml(term(link.source))}</span></button><span class="memory-arrow">→</span>
     <button class="memory-chip" data-memory-node="c:${escapeHtml(link.target)}"><span lang="en">${escapeHtml(term(link.target))}</span></button>
-    ${link.fact ? `<p>${escapeHtml(link.fact)}</p>` : ''}<small>${escapeHtml(title(link.paper))}</small></li>`;
+    ${link.fact ? `<p>${escapeHtml(link.fact)}</p>` : ''}${origin}</li>`;
 }
 
 function renderMemoryLayers() {
@@ -142,11 +146,24 @@ function renderMemoryLayers() {
   const links = data.links.filter(l => !memory.paper || l.paper === memory.paper);
   const cardHtml = papers.map(memoryCardHtml).join('') || '<p class="memory-hint">尚无文档卡片。</p>';
   const conceptHtml = concepts.map(c => `<button class="memory-chip" data-memory-node="c:${escapeHtml(c.id)}">${memoryDot(c.kind)}<span lang="en">${escapeHtml(c.term)}</span>${c.zh ? `<small>${escapeHtml(c.zh)}</small>` : ''}<small>${c.size} 篇</small></button>`).join('') || '<p class="memory-hint">尚无概念。</p>';
-  const linkHtml = links.map(l => memoryLinkHtml(l, data)).join('') || '<p class="memory-hint">尚无关系。规划阅读路线后概念间的关系会出现在这里；跨文献边将在主题综合（P3）引入。</p>';
+  const linkHtml = links.map(l => memoryLinkHtml(l, data)).join('') || '<p class="memory-hint">尚无关系。规划阅读路线后概念间的关系会出现在这里；主题综合产出的跨文献边经你确认后也会加入。</p>';
+  const syntheses = data.syntheses || [];
+  const modelReady = Boolean(state.model?.configured) && !state.demo;
+  const synHtml = syntheses.map(t => `<button class="memory-synthesis" data-synthesis-open="${escapeHtml(t.topicId)}">
+      <strong>${escapeHtml(t.title)}</strong>
+      <small>${t.members.length} 篇 · ${t.claims} 条结论 · ${t.edges} 条关系${t.stale ? ' · <span class="memory-stale">输入已变化</span>' : ''}</small>
+    </button>`).join('') || '<p class="memory-hint">还没有主题综合。选择同一主题下的多篇论文，模型只读它们的文档卡片与原文摘录，写出共识 / 争议 / 方法比较 / 脉络。</p>';
+  const createHtml = `<details class="memory-synthesis-create"><summary>新建主题综合（消耗 Token）</summary>
+    <div class="memory-synthesis-form">
+      <input type="text" id="memory-synthesis-title" placeholder="主题名称（可选）" maxlength="120">
+      <div class="memory-synthesis-papers">${data.papers.filter(c => c.sources.route).map(c => `<label><input type="checkbox" value="${escapeHtml(c.paper)}"> <span>${escapeHtml(c.title)}</span></label>`).join('') || '<p class="memory-hint">先为论文规划阅读路线，才能选入主题。</p>'}</div>
+      <button class="primary-button" data-synthesis-generate ${modelReady ? '' : 'disabled'}>综合所选论文（消耗 Token）</button>
+      <p class="memory-hint">不重读全文；结果保存在本电脑，打开与确认免费。跨文献关系需你确认后才进入关系网；成员输入变化时旧结果标记失效但仍可读。</p>
+    </div></details>`;
   stage.innerHTML =
     memoryLayer('L4', '跨文献关联', '类型化关系：支持 / 导出 / 组成 / 对比，两端都可溯源。', `<ul class="memory-layer-links">${linkHtml}</ul>`) +
     memoryLayer('L3', '概念级记忆', '这个领域怎样理解某件事：概念在各篇中的含义与跨篇信号。', `<div class="memory-chips">${conceptHtml}</div>`) +
-    memoryLayer('L2', '主题级记忆', '这些文章共同说明了什么：共识 / 争议 / 方法比较 / 脉络。', '<p class="memory-hint">主题综合将在 P3 引入（显式付费、可缓存、可失效）。当前先免费装配文档级与概念级。</p>') +
+    memoryLayer('L2', '主题级记忆', '这些文章共同说明了什么：共识 / 争议 / 方法比较 / 脉络。', `<div class="memory-syntheses">${synHtml}</div>${createHtml}`) +
     memoryLayer('L1', '文档级记忆', '这篇文章说了什么：研究问题 / 方法 / 结论 / 局限，逐条可回到原文。', cardHtml) +
     memoryLayer('L0', '原始资料', 'PDF 页文本与确定性片段（P####C###）。上层每条结论沿引用链回到这里。', '<p class="memory-hint">点击上层结论的「回到原文」即可定位到具体页与片段。</p>');
   stage.scrollTop = scroll;
@@ -171,6 +188,105 @@ async function memoryTrace(paper, chunk) {
   }
 }
 
+/* L2 topic synthesis: the saved result is free to read; generating is one explicit
+   paid call over the members' saved cards. Cross-paper edges wait for the reader. */
+const MEMORY_CLAIM_LABELS = {consensus: '共识', controversy: '争议', comparison: '方法比较', lineage: '脉络'};
+
+function memoryPaperTitle(key) {
+  return memory.layersData?.papers?.find(p => p.paper === key)?.title || key;
+}
+
+function memoryClaimSources(claim) {
+  return claim.sources.map(src => src.sourceIds.map(id =>
+    `<button class="memory-trace" data-trace-paper="${escapeHtml(src.paper)}" data-trace-chunk="${escapeHtml(id)}">${escapeHtml(memoryPaperTitle(src.paper))} · ${escapeHtml(id)}</button>`
+  ).join('')).join('');
+}
+
+function memoryEdgeHtml(edge, topicId) {
+  const status = {proposed: '待确认', confirmed: '已确认', rejected: '已否决'}[edge.status] || edge.status;
+  const actions = edge.status === 'proposed'
+    ? `<span class="memory-edge-actions"><button class="secondary-button" data-edge-decide="confirm" data-topic="${escapeHtml(topicId)}" data-edge="${escapeHtml(edge.id)}">确认这条关系</button>
+       <button class="text-button" data-edge-decide="reject" data-topic="${escapeHtml(topicId)}" data-edge="${escapeHtml(edge.id)}">否决</button></span>` : '';
+  const sources = edge.sources.map(src => `<span class="memory-edge-source">${escapeHtml(memoryPaperTitle(src.paper))}：${src.sourceIds.map(id =>
+    `<button class="memory-trace" data-trace-paper="${escapeHtml(src.paper)}" data-trace-chunk="${escapeHtml(id)}">${escapeHtml(id)}</button>`).join('')}</span>`).join('');
+  return `<li class="memory-edge memory-edge-${escapeHtml(edge.status)}">
+    <span class="memory-rel" style="--hue:${MEMORY_COLORS[edge.type] || MEMORY_COLORS.term}">${MEMORY_RELATION_LABELS[edge.type] || edge.type}</span>
+    <strong lang="en">${escapeHtml(edge.source.term)}</strong><small>${escapeHtml(memoryPaperTitle(edge.source.paper))}</small>
+    <span class="memory-arrow">→</span>
+    <strong lang="en">${escapeHtml(edge.target.term)}</strong><small>${escapeHtml(memoryPaperTitle(edge.target.paper))}</small>
+    <p>${escapeHtml(edge.fact)}</p><div class="memory-edge-sources">${sources}</div>
+    <small class="memory-edge-status">${status}</small>${actions}</li>`;
+}
+
+async function memorySynthesisPanel(topicId) {
+  $('#memory-panel').innerHTML = '<p class="desk-loading" role="status">正在读取主题综合…</p>';
+  try {
+    const data = await getJson(`/api/synthesis/${encodeURIComponent(topicId)}`);
+    if (!data.found) { $('#memory-panel').innerHTML = '<p>没有找到这个主题。</p>'; return; }
+    const s = data.synthesis;
+    const stale = data.stale ? `<p class="memory-stale-banner">成员输入已变化：下面是旧综合，仍可阅读；重新综合会消耗 Token。</p>` : '';
+    const draft = data.draft && !s ? `<p class="memory-hint">模型答复已保存但尚未整理成功。<button class="secondary-button" data-synthesis-repair="${escapeHtml(topicId)}">免费整理已保存的答复</button></p>` : '';
+    const claims = s ? Object.keys(MEMORY_CLAIM_LABELS).map(kind => {
+      const items = s.claims.filter(c => c.kind === kind);
+      if (!items.length) return '';
+      return `<h4>${MEMORY_CLAIM_LABELS[kind]}</h4><ul class="memory-claims">${items.map(c =>
+        `<li><p>${escapeHtml(c.text)}${c.basis === 'inference' ? ' <span class="memory-basis">推断</span>' : ''}</p><div class="memory-edge-sources">${memoryClaimSources(c)}</div></li>`).join('')}</ul>`;
+    }).join('') : '';
+    const edges = s && s.edges.length ? `<h4>跨文献关系（确认后进入关系网）</h4><ul class="memory-edges">${s.edges.map(e => memoryEdgeHtml(e, topicId)).join('')}</ul>` : '';
+    const members = data.members.map(m => `<button class="memory-chip" data-memory-node="p:${escapeHtml(m.paper)}"><span lang="en">${escapeHtml(memoryPaperTitle(m.paper))}</span></button>`).join('');
+    const notices = s?.notices?.length ? `<p class="memory-hint">${s.notices.map(escapeHtml).join('；')}</p>` : '';
+    $('#memory-panel').innerHTML = `<h3>${escapeHtml(s?.title || '主题综合')}</h3>${stale}${draft}
+      <div class="memory-chips">${members}</div>
+      ${claims || '<p class="memory-hint">还没有整理好的综合。</p>'}${edges}${notices}
+      <button class="secondary-button" data-synthesis-regenerate="${escapeHtml(topicId)}" ${state.model?.configured && !state.demo ? '' : 'disabled'}>重新综合（消耗 Token）</button>`;
+  } catch (error) {
+    $('#memory-panel').innerHTML = `<p class="form-error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+async function memoryRefreshLayers() {
+  const layers = await getJson('/api/memory/layers');
+  memory.layersData = layers;
+  memory.data = {
+    papers: layers.papers.map(c => ({key: c.paper, title: c.title, type: c.type, thesis: c.thesis,
+      routed: c.sources.route, deepRead: c.sources.deepReading})),
+    concepts: layers.concepts, links: layers.links, relations: layers.relations, kinds: layers.kinds
+  };
+  renderMemoryShell();
+  if (memory.view === 'layers') renderMemoryLayers(); else memorySetScope(memory.paper);
+}
+
+async function memoryGenerateSynthesis(forcePapers, force) {
+  const papers = forcePapers || [...document.querySelectorAll('.memory-synthesis-papers input:checked')].map(b => b.value);
+  if (papers.length < 2) { memoryMessage('请至少选择两篇已有阅读路线的论文。', true); return; }
+  if (!window.confirm('主题综合会调用模型并消耗 Token（只读各篇已保存的卡片与摘录，不重读全文）。继续？')) return;
+  const title = force ? '' : ($('#memory-synthesis-title')?.value || '').trim();
+  memoryMessage('正在综合各篇文档卡片…');
+  try {
+    const result = await postJson('/api/synthesis', {papers, title, force: Boolean(force)});
+    await memoryRefreshLayers();
+    if (result.topicId) memorySynthesisPanel(result.topicId);
+    memoryMessage('');
+  } catch (error) { memoryMessage(`综合失败：${error.message}`, true); }
+}
+
+async function memoryRepairSynthesis(topicId) {
+  try {
+    const data = await getJson(`/api/synthesis/${encodeURIComponent(topicId)}`);
+    const result = await postJson('/api/synthesis', {papers: data.members.map(m => m.paper), repairOnly: true});
+    await memoryRefreshLayers();
+    if (result.topicId) memorySynthesisPanel(result.topicId);
+  } catch (error) { memoryMessage(`整理失败：${error.message}`, true); }
+}
+
+async function memoryDecideEdge(topicId, edgeId, action) {
+  try {
+    await postJson(`/api/synthesis/${encodeURIComponent(topicId)}/edge`, {edgeId, action});
+    await memoryRefreshLayers();
+    memorySynthesisPanel(topicId);
+  } catch (error) { memoryMessage(`操作失败：${error.message}`, true); }
+}
+
 /* One network per scope: every concept, or the concepts of one paper with the paper in the middle. */
 function memorySetScope(paperKey) {
   const data = memory.data, paper = data.papers.find(p => p.key === paperKey);
@@ -180,8 +296,8 @@ function memorySetScope(paperKey) {
   const nodes = concepts.map(c => ({id: `c:${c.id}`, concept: c, label: c.term, size: 6 + 2.6 * Math.sqrt(Math.max(1, c.size)), search: [c.term, c.zh, ...c.aliases].join(' ').toLowerCase()}));
   const seen = new Map();
   for (const link of data.links) {
-    if (memory.paper && link.paper !== memory.paper) continue;
-    const id = `${link.source}|${link.target}|${link.type}`;
+    if (memory.paper && link.paper !== memory.paper && !(link.cross && link.papers.includes(memory.paper))) continue;
+    const id = `${link.source}|${link.target}|${link.type}|${link.edgeId || link.paper}`;
     if (!seen.has(id)) seen.set(id, {id: `r:${seen.size}`, source: `c:${link.source}`, target: `c:${link.target}`, type: link.type, facts: []});
     seen.get(id).facts.push(link);
   }
@@ -388,6 +504,16 @@ $('#memory-workspace').addEventListener('click', event => {
   if (href?.startsWith('#/')) { event.preventDefault(); go(href); return; }
   if (button.dataset.memoryView) { memory.view = button.dataset.memoryView; memoryApplyView(); return; }
   if (button.dataset.tracePaper) { memoryTrace(button.dataset.tracePaper, button.dataset.traceChunk); return; }
+  if (button.dataset.synthesisOpen) { memorySynthesisPanel(button.dataset.synthesisOpen); return; }
+  if (button.dataset.synthesisGenerate !== undefined) { memoryGenerateSynthesis(); return; }
+  if (button.dataset.synthesisRegenerate) {
+    getJson(`/api/synthesis/${encodeURIComponent(button.dataset.synthesisRegenerate)}`)
+      .then(data => memoryGenerateSynthesis(data.members.map(m => m.paper), true))
+      .catch(error => memoryMessage(`读取失败：${error.message}`, true));
+    return;
+  }
+  if (button.dataset.synthesisRepair) { memoryRepairSynthesis(button.dataset.synthesisRepair); return; }
+  if (button.dataset.edgeDecide) { memoryDecideEdge(button.dataset.topic, button.dataset.edge, button.dataset.edgeDecide); return; }
   if (button.dataset.memoryNode) {
     if (memory.view === 'layers') {
       const concept = memory.data.concepts.find(c => `c:${c.id}` === button.dataset.memoryNode);

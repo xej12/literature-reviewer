@@ -112,16 +112,72 @@ def main() -> int:
         else:
             report["l4_edges"]["dangling"].append({"source": s, "target": t, "paper": link.get("paper")})
 
+    # L2 topic synthesis: every claim citation and both ends of every proposed edge
+    # must resolve to the member's current corpus. Stale topics are reported but not
+    # held to the current corpus (the UI marks them and keeps them readable).
+    report["synthesis"] = {"topics": 0, "stale_topics": [], "claims_checked": 0, "claims_resolved": 0,
+                           "edges_checked": 0, "edges_valid": 0, "dangling": []}
+    chunk_cache = {}
+
+    def chunks_for(key):
+        if key not in chunk_cache:
+            try:
+                _, corpus = server.STORE.deep_corpus(key)
+                chunk_cache[key] = {c["id"] for c in corpus["chunks"]}
+            except (ValueError, OSError, FileNotFoundError):
+                chunk_cache[key] = None
+        return chunk_cache[key]
+
+    workspace = server.synthesis_workspace()
+    concept_terms = {}
+    for card in view["papers"]:
+        plan = route.latest_plan(routes, card["paper"]) or {}
+        for concept in plan.get("concepts", []):
+            concept_terms.setdefault(card["paper"], set()).add(str(concept.get("term", "")).strip().lower())
+    for topic in server.synthesis.index(workspace):
+        report["synthesis"]["topics"] += 1
+        state = server.synthesis.state(workspace, topic["topicId"])
+        if state["stale"]:
+            report["synthesis"]["stale_topics"].append(topic["topicId"])
+            continue
+        result = state["synthesis"]
+        if not result:
+            continue
+        for claim in result.get("claims", []):
+            for src in claim.get("sources", []):
+                pool = chunks_for(src.get("paper"))
+                for sid in src.get("sourceIds", []):
+                    report["synthesis"]["claims_checked"] += 1
+                    if pool is not None and sid in pool:
+                        report["synthesis"]["claims_resolved"] += 1
+                    else:
+                        report["synthesis"]["dangling"].append({"topic": topic["topicId"], "kind": "claim", "chunk": sid, "paper": src.get("paper")})
+        for edge in result.get("edges", []):
+            report["synthesis"]["edges_checked"] += 1
+            ends_ok = True
+            for end in (edge.get("source"), edge.get("target")):
+                paper, term = (end or {}).get("paper"), str((end or {}).get("term", "")).strip().lower()
+                pool = chunks_for(paper)
+                cites = [sid for src in edge.get("sources", []) if src.get("paper") == paper for sid in src.get("sourceIds", [])]
+                if term not in concept_terms.get(paper, set()) or pool is None or not any(sid in pool for sid in cites):
+                    ends_ok = False
+            if ends_ok:
+                report["synthesis"]["edges_valid"] += 1
+            else:
+                report["synthesis"]["dangling"].append({"topic": topic["topicId"], "kind": "edge", "edge": edge.get("id")})
+
     t = report["totals"]
     rate = (t["resolved"] / t["checked"] * 100) if t["checked"] else 100.0
     report["resolutionRate"] = round(rate, 2)
-    ok = not t["dangling"] and not report["l4_edges"]["dangling"]
+    ok = not t["dangling"] and not report["l4_edges"]["dangling"] and not report["synthesis"]["dangling"]
     report["pass"] = ok
 
     print(f"papers audited: {len(report['papers'])}  stale: {report['stale_papers']}  "
           f"corpus unavailable: {report['corpus_unavailable']}")
     print(f"chunk citations: {t['resolved']}/{t['checked']} resolved ({rate:.2f}%)")
     print(f"L4 edges: {report['l4_edges']['valid']}/{report['l4_edges']['total']} both endpoints present")
+    sy = report["synthesis"]
+    print(f"L2 synthesis: {sy['topics']} topics (stale {sy['stale_topics']}), claims {sy['claims_resolved']}/{sy['claims_checked']} resolved, edges {sy['edges_valid']}/{sy['edges_checked']} valid")
     for p in report["papers"]:
         flag = "STALE" if p["stale"] else ("ERR" if p.get("corpusError") else "ok")
         print(f"  [{flag}] {p['paper']} {p['resolved']}/{p['checked']} {p['title']}")
@@ -131,6 +187,8 @@ def main() -> int:
             print(f"  {d['paper']} {d['chunk']} @ {d['where']}")
     if report["l4_edges"]["dangling"]:
         print("DANGLING L4 edges:", report["l4_edges"]["dangling"][:10])
+    if report["synthesis"]["dangling"]:
+        print("DANGLING synthesis citations:", report["synthesis"]["dangling"][:10])
     print("AUDIT", "PASS" if ok else "FAIL")
 
     if args.json:

@@ -72,6 +72,21 @@ that paper's own concept id, so `#/read/<KEY>?concept=<id>` opens the paper's
 concept card. Do not invent relations between concepts yourself; only the ones
 a saved route states exist.
 
+### Topic synthesis (L2) and the cross-paper ledger (L4)
+
+`GET /api/synthesis` lists saved topics for free; `GET /api/synthesis/<t-id>`
+returns one topic's claims, edges, decisions and a `stale` flag. `POST /api/synthesis`
+with `{papers:[keys], title?, force?, repairOnly?}` is the single explicit paid
+call: it reads only the members' saved L1 cards and the original excerpts those
+cards already cite (never the full papers), and every claim/edge must cite
+resolvable chunks. Results are cached by member fingerprint; opening or repairing
+a saved draft is free. Proposed cross-paper edges enter the graph only after the
+reader confirms them via `POST /api/synthesis/<t-id>/edge` `{edgeId, action:confirm|reject}`;
+each decision is kept as an audit trail. Confirmed edges appear in `GET /api/memory`
+links with `cross:true` and `paper:null`. When a member's route/PDF/glossary changes
+the topic is marked `stale` but the old synthesis stays readable. Mock all model
+calls in software tests; the real smoke is a separate, explicitly approved run.
+
 ## Terminology and selection translation
 
 Use `GET /api/terminology` to read the shared personal glossary for free.
