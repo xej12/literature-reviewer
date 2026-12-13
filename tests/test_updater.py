@@ -48,7 +48,8 @@ def fixture(root, version='1.0.0', broken=False):
              'scripts/launch.py': (SCRIPTS / 'launch.py').read_bytes(),
              'scripts/updater.py': (SCRIPTS / 'updater.py').read_bytes(),
              'web/index.html': ('version ' + version).encode(),
-             'requirements.txt': b'Pillow>=10.0\n', 'vendor/poppler/manifest.json': b'{"version":"26.09.0-0"}',
+             'requirements.txt': b'pypdf>=5.0\n', 'web/desk.js': b'// reading desk\n',
+             'web/vendor/force-graph/force-graph.min.js': b'// vendored graph\n',
              'scripts/obsolete.py' if version == '1.0.0' else 'scripts/new.py': b'# program file\n'}
     for name, content in files.items():
         target = root / name
@@ -178,7 +179,8 @@ class ArchiveTests(unittest.TestCase):
     def test_private_paths_windows_aliases_and_traversal_are_rejected(self):
         for name in ['../data/settings.json', '/scripts/a.py', 'scripts/../a.py', 'scripts\\a.py',
                      'data/settings.json', '.venv/a', '.updates/status.json', 'scripts/AUX.txt',
-                     'scripts/a.py:stream', 'scripts/a. /file', 'vendor/poppler/runtime/x.exe']:
+                     'scripts/a.py:stream', 'scripts/a. /file', 'vendor/poppler/runtime/x.exe',
+                     'vendor/poppler/manifest.json', 'vendor/Poppler/README.md']:
             with self.subTest(name=name), self.assertRaises(ValueError): updates.managed_path(name)
 
     def test_verified_archive_extracts_and_detects_tampering(self):
@@ -231,26 +233,31 @@ class ArchiveTests(unittest.TestCase):
             self.assertTrue(result['available'])
             self.assertFalse(result['checking'])
 
-    def test_release_builder_emits_complete_manifest(self):
+    def release_archive(self, root, extra=()):
+        source = io.BytesIO()
+        with zipfile.ZipFile(source, 'w') as archive:
+            for path in (root / 'source').rglob('*'):
+                if path.is_file() and path.name != updates.MANIFEST: archive.write(path, path.relative_to(root / 'source').as_posix())
+            for name in extra: archive.writestr(name, b'private')
+        return source.getvalue()
+
+    def test_release_builder_emits_complete_manifest_and_refuses_private_files(self):
         build_spec = importlib.util.spec_from_file_location('release_builder_test', SCRIPTS / 'build-release.py')
         builder = importlib.util.module_from_spec(build_spec)
         build_spec.loader.exec_module(builder)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); fixture(root / 'source')
-            with zipfile.ZipFile(root / 'poppler.zip', 'w') as binary:
-                binary.writestr('Library/bin/pdfinfo.exe', b'fixture')
-                binary.writestr('Library/bin/pdftoppm.exe', b'fixture')
-            poppler_digest = updates.sha256(root / 'poppler.zip')
-            (root / 'source/vendor/poppler/manifest.json').write_text(json.dumps({'sha256':poppler_digest}))
-            source = io.BytesIO()
-            with zipfile.ZipFile(source, 'w') as archive:
-                for path in (root / 'source').rglob('*'):
-                    if path.is_file() and path.name != updates.MANIFEST: archive.write(path, path.relative_to(root / 'source').as_posix())
-            with patch.object(builder.subprocess, 'check_output', return_value=source.getvalue()):
-                checksum = builder.build(root / 'poppler.zip', root / 'output.zip')
+            with patch.object(builder.subprocess, 'check_output', return_value=self.release_archive(root, ['data/settings.json'])):
+                with self.assertRaisesRegex(ValueError, 'data/settings.json'):
+                    builder.build(root / 'refused.zip')
+            self.assertFalse((root / 'refused.zip').exists())
+            with patch.object(builder.subprocess, 'check_output', return_value=self.release_archive(root)):
+                checksum = builder.build(root / 'output.zip')
+            self.assertEqual(checksum, root / 'output.zip.sha256')
             self.assertEqual(checksum.read_text().split()[0], updates.sha256(root / 'output.zip'))
             files = updates.extract_verified(root / 'output.zip', root / 'unpacked', '1.0.0')
-            self.assertEqual(files['vendor/poppler/windows-x64.zip'], poppler_digest)
+            self.assertEqual(set(files), set(fixture(root / 'source')['files']))
+            self.assertNotIn('data/settings.json', files)
 
 
 class UpdateAPITests(unittest.TestCase):
@@ -264,6 +271,7 @@ class UpdateAPITests(unittest.TestCase):
             # Handler catches its imported updater.Busy class.
             api.updater = updates
             api.UPDATES = manager
+            api.CARDS_DIR = Path(tmp) / 'cards'  # a rejected write must never reach real data
             from http.server import ThreadingHTTPServer
             http = ThreadingHTTPServer(('127.0.0.1',0), api.Handler)
             thread = threading.Thread(target=http.serve_forever, daemon=True); thread.start()
@@ -279,9 +287,12 @@ class UpdateAPITests(unittest.TestCase):
                 with patch.object(manager, 'check', return_value={'checking':True}) as checked:
                     self.assertEqual(post('/api/update/check', {'X-Update-Token':manager.token,'Origin':base})[0], 202)
                     checked.assert_called_once_with(False)
+                self.assertEqual(post('/api/cards')[0], 400)
                 manager.local_busy = True
-                self.assertEqual(post('/api/notes')[0], 409)
+                self.assertEqual(post('/api/cards')[0], 409)
+                self.assertEqual(post('/api/items/TEST/route')[0], 409)
                 manager.local_busy = False
+                self.assertFalse(api.CARDS_DIR.exists())
                 with urllib.request.urlopen(base + '/api/app') as response:
                     self.assertEqual(json.loads(response.read())['app'], 'literature-reviewer')
             finally:

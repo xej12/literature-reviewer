@@ -23,8 +23,10 @@ read-only.
 6. Do not write to Zotero until a later implementation phase explicitly adds
    write support and the user asks for it.
 
-The app supports read-only library browsing, dedicated paper pages, saved
-summaries/terms/figure interpretation, and local journal metrics. For metrics,
+The app supports read-only library browsing, a per-paper reading desk (its
+reading route, section lessons, concept chain and the PDF beside them), a
+cross-paper memory chain, saved figure interpretation, cards and local journal
+metrics. For metrics,
 use `scripts/import_journals.py` to install the pinned dataset described in
 `references/journal-data.json`; preserve source, year, and all subject quartiles.
 Never substitute SJR quartiles for JCR or infer paper quality from impact factor.
@@ -36,14 +38,20 @@ results are tied to the research goal and paper inputs. Treat keywords as signal
 and keep insufficient evidence in the unassessed group.
 
 Read [references/phase-1.md](references/phase-1.md) for the run command and
-the API contract. Read [references/phase-2.md](references/phase-2.md) before configuring model-backed summaries. OCR and note export remain future milestones.
+the API contract. Read [references/phase-2.md](references/phase-2.md) before configuring model-backed summaries. OCR and reliable formula recovery from scanned pages remain future milestones. Notes were removed in 0.6; old files under `data/notes/` are left untouched.
 
 ## On-demand deep reading
 
-Open `GET /api/items/<KEY>/deep-reading` to inspect PDF coverage and cached
-chapters for free. Only call `POST /api/items/<KEY>/deep-reading` with
-`{"section":"overview|methods|formulas|evidence|limits","force":false}`
-when the user explicitly requests chapter generation. Viewing a saved chapter
+Open `GET /api/items/<KEY>/route` for free to read the paper's saved reading
+route: its sections (ids like `s-xxxxxxxxxx`), guiding questions and concept
+chain. Only call `POST /api/items/<KEY>/route` with `{"force":false}` when the
+user asks to plan or replan the route; it reads the whole paper and is paid.
+Then open `GET /api/items/<KEY>/deep-reading` to inspect cached lessons for
+free. Only call `POST /api/items/<KEY>/deep-reading` with
+`{"section":"<section id from the route>","force":false}`
+when the user explicitly asks for that section's lesson. The fixed chapter ids
+`overview|methods|formulas|evidence|limits` are read-only: chapters saved
+before routes existed, never generated again. Viewing a saved chapter
 must not call a model. Do not generate all chapters automatically or use paid
 model calls for software tests. The website provides this same workflow.
 
@@ -53,6 +61,14 @@ order and exact extracted text; they verify location, not semantic correctness.
 Show missing or partial text coverage. Never invent missing formula symbols.
 Existing summaries remain in the old cache and can be viewed alongside deep
 reading. New versioned chapter caches live in ignored `data/deep-reading/`.
+
+## Memory chain
+
+`GET /api/memory` is free and read-only: every saved route merged into papers,
+concepts and typed relations. Each concept lists the papers it appears in with
+that paper's own concept id, so `#/read/<KEY>?concept=<id>` opens the paper's
+concept card. Do not invent relations between concepts yourself; only the ones
+a saved route states exist.
 
 ## Terminology and selection translation
 

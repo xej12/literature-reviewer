@@ -19,13 +19,14 @@
 前端公式/来源渲染检查额外需要 [Node.js LTS](https://nodejs.org/)：
 
 ```powershell
-node tests/test_deep_math.cjs
-node tests/test_notes_render.cjs
+node tests/test_reading_render.cjs
+node tests/test_research_suggestions.cjs
+Get-ChildItem web/*.js | ForEach-Object { node --check $_.FullName }
 ```
 
 不需要 `npm install`。测试使用仓库自带资源，不应调用任何付费模型服务。改动启动器时，请额外用 `start.ps1 -Check` 和一个未使用端口试启动；不要关闭开发者已有的服务。
 
-仓库的 Windows GitHub Actions 工作流会执行环境检查和以上测试，不需要 Zotero 库、Poppler 或模型密钥；可选组件缺失只会在环境检查中提示。自动测试通过不等于已验证真实模型或所有 PDF。
+仓库的 Windows GitHub Actions 工作流会执行环境检查和以上测试，不需要 Zotero 库或模型密钥。自动测试通过不等于已验证真实模型或所有 PDF。
 
 ## 代码在哪里
 
@@ -34,7 +35,9 @@ node tests/test_notes_render.cjs
 | `scripts/server.py` | 本地 HTTP 服务、Zotero 只读访问、模型配置与功能入口 |
 | `scripts/deep_reading.py`、`term_reading.py`、`figure_reading.py` | 论文、术语、图表的讲解结构与缓存处理 |
 | `scripts/translation.py` | 专业术语约定、翻译与缓存 |
-| `scripts/notes.py`、`web/notes.js` | 私人手写笔记、模板、版本冲突保护和本地导出 |
+| `scripts/reading_route.py`、`lessons.py`、`memory_graph.py` | 阅读路线、路线与讲解的生成和缓存、跨论文记忆链 |
+| `scripts/request_guard.py` | 回环地址与同源校验 |
+| `web/desk.js`、`web/reading-render.js`、`web/memory.js` | 阅读台、讲解排版、记忆链 |
 | `scripts/model_output.py`、`generation.py` | 答复格式处理和生成参数 |
 | `scripts/request_jobs.py` | 生成任务取消、连接中断 |
 | `scripts/journal_metrics.py`、`reading_priority.py` | 期刊数据匹配和个人阅读优先级 |

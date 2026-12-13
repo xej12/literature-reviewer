@@ -85,8 +85,9 @@ def managed_path(name):
         raise ValueError('更新包试图修改个人资料或非程序文件：' + name)
     if any(p.casefold() in {'.git', '.venv', '__pycache__', 'data', '.updates', 'node_modules'} for p in parts):
         raise ValueError('更新包包含受保护目录')
-    if name.casefold().startswith('vendor/poppler/runtime/') or name.casefold().startswith('vendor/poppler/.install-'):
-        raise ValueError('更新包不应覆盖已安装的 Poppler 运行时')
+    # PDF pages are rendered in the browser; a package must never install a rasterizer.
+    if name.casefold().startswith('vendor/poppler/'):
+        raise ValueError('更新包不应包含 Poppler 文件')
     return name
 
 
@@ -115,7 +116,7 @@ def files_manifest(value):
         seen.add(name.casefold())
         result[name] = digest
     if not {'version.json', 'scripts/server.py', 'scripts/launch.py', 'scripts/updater.py',
-            'web/index.html', 'requirements.txt', 'vendor/poppler/manifest.json'} <= result.keys():
+            'web/index.html', 'requirements.txt', 'web/desk.js'} <= result.keys():
         raise ValueError('更新包缺少必要程序文件')
     return result
 
@@ -379,9 +380,9 @@ def validate_installation(root, new):
         path = safe_target(root, name)
         if not path.is_file() or sha256(path) != digest:
             raise ValueError('程序文件被修改或缺失，请备份后手动升级：' + name)
-    for name in ('requirements.txt', 'vendor/poppler/manifest.json'):
-        if (root / name).read_bytes().replace(b'\r\n', b'\n') != (new / name).read_bytes().replace(b'\r\n', b'\n'):
-            raise ValueError('新版依赖或 Poppler 版本有变化，请按发布说明手动升级；当前版本未修改。')
+    # A changed dependency list cannot be installed by the updater itself.
+    if (root / 'requirements.txt').read_bytes().replace(b'\r\n', b'\n') != (new / 'requirements.txt').read_bytes().replace(b'\r\n', b'\n'):
+        raise ValueError('新版依赖有变化，请按发布说明手动升级；当前版本未修改。')
     for name in new_files:
         path = safe_target(root, name)
         if name not in old_files and path.exists():

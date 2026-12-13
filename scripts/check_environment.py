@@ -4,13 +4,10 @@ from __future__ import annotations
 import importlib.util
 import os
 from pathlib import Path
-import shutil
 import sys
-import poppler_runtime
 
 
 def main() -> int:
-    poppler_runtime.configure()
     failures = 0
     print("Literature Reviewer - local environment check (no network/model calls)")
     if sys.platform != "win32":
@@ -23,17 +20,11 @@ def main() -> int:
         failures += 1
     else:
         print(f"[OK] Python {sys.version.split()[0]}")
-    for package in ("pypdf", "pdf2image", "PIL"):
-        if importlib.util.find_spec(package) is None:
-            print(f"[FAIL] Missing {package}. Install requirements.txt with this Python.")
-            failures += 1
-        else:
-            print(f"[OK] Python package: {package}")
-    for executable in ("pdfinfo", "pdftoppm"):
-        if shutil.which(executable):
-            print(f"[OK] Poppler command: {executable}")
-        else:
-            print(f"[WARN] {executable} is not on PATH; figure previews/analysis need Poppler.")
+    if importlib.util.find_spec("pypdf") is None:
+        print("[FAIL] Missing pypdf. Install requirements.txt with this Python.")
+        failures += 1
+    else:
+        print("[OK] Python package: pypdf")
     if os.environ.get("LITERATURE_REVIEWER_DEMO") == "1":
         print("[OK] Demo mode: Zotero is not required; no model requests will be made")
         print("Checks complete. See docs/installation.md and docs/usage.md.")

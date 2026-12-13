@@ -12,6 +12,8 @@ server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
 generation = server.generation
 
+from route_fixtures import seed_route
+
 
 class GenerationTests(unittest.TestCase):
     def config(self, **overrides):
@@ -87,16 +89,17 @@ class GenerationTests(unittest.TestCase):
         ]
         def response(*args, **kwargs):
             return io.BytesIO(json.dumps(responses.pop(0)).encode())
-        with tempfile.TemporaryDirectory() as directory, patch.object(server, 'STORE', store), patch.object(server, 'DEEP_READING_DIR', Path(directory)), patch.object(server, 'model_config', return_value=self.config()), patch.object(server.urllib.request, 'urlopen', side_effect=response) as model:
-            first = server.generate_deep_chapter('TEST', 'methods')
+        with tempfile.TemporaryDirectory() as directory, patch.object(server, 'STORE', store), patch.object(server, 'DEEP_READING_DIR', Path(directory)), patch.object(server, 'ROUTE_DIR', Path(directory) / 'routes'), patch.object(server, 'model_config', return_value=self.config()), patch.object(server.urllib.request, 'urlopen', side_effect=response) as model:
+            section = seed_route(Path(directory) / 'routes', 'TEST', corpus, 'Paper', 'P0001C001')['sections'][0]['id']
+            first = server.generate_deep_chapter('TEST', section)
             self.assertTrue(first['pending'])
-            draft = first['reading']['drafts']['methods']
+            draft = first['reading']['drafts'][section]
             self.assertIn('正文前', draft['formatError'])
             self.assertEqual(draft['usage']['reasoningTokens'], 8000)
             self.assertNotIn('PRIVATE REASONING', json.dumps(first))
-            repaired = server.generate_deep_chapter('TEST', 'methods', force=True)
+            repaired = server.generate_deep_chapter('TEST', section, force=True)
             self.assertFalse(repaired['pending'])
-            chapter = repaired['reading']['sections']['methods']
+            chapter = repaired['reading']['sections'][section]
             self.assertEqual(chapter['usage']['completionTokens'], 11000)
             self.assertNotIn('PRIVATE REASONING', json.dumps(repaired))
             for call in model.call_args_list:
@@ -104,7 +107,7 @@ class GenerationTests(unittest.TestCase):
                 self.assertNotIn('max_tokens', body)
                 self.assertEqual(body['response_format']['type'], 'json_object')
                 self.assertEqual(call.kwargs['timeout'], 600)
-            self.assertTrue(server.generate_deep_chapter('TEST', 'methods')['cached'])
+            self.assertTrue(server.generate_deep_chapter('TEST', section)['cached'])
             self.assertEqual(model.call_count, 2)
 
 

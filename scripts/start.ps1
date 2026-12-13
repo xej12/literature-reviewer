@@ -21,6 +21,7 @@ if ($Python) {
 }
 
 $selected = $null
+$firstCompatible = $null
 foreach ($candidate in $candidates) {
   $executable = Get-Command $candidate.Command -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $executable) { continue }
@@ -28,11 +29,20 @@ foreach ($candidate in $candidates) {
   try {
     & $executable.Source @prefix -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
     if ($LASTEXITCODE -eq 0) {
-      $selected = @{ Command = $executable.Source; Prefix = $prefix }
-      break
+      $runtime = @{ Command = $executable.Source; Prefix = $prefix }
+      if (-not $firstCompatible) { $firstCompatible = $runtime }
+      # Setup needs a base interpreter, and -Python must honor the explicit
+      # choice. Ordinary startup/checks prefer a runtime that can run the app.
+      if ($Install -or $Python) { $selected = $runtime; break }
+      & $executable.Source @prefix -c "import pypdf" 2>$null
+      if ($LASTEXITCODE -eq 0) { $selected = $runtime; break }
     }
   } catch { continue }
 }
+
+# If none is ready, keep a version-compatible runtime for precise diagnostics
+# and the installation command below; do not silently download dependencies.
+if (-not $selected) { $selected = $firstCompatible }
 
 if (-not $selected) {
   Write-Host "Python 3.11+ was not found. Install Python and follow docs/installation.md."
@@ -41,6 +51,7 @@ if (-not $selected) {
 
 $prefix = $selected.Prefix
 $executable = $selected.Command
+Write-Host "Using Python: $executable $($prefix -join ' ')"
 if ($Install) {
   $venvPython = Join-Path $projectRoot ".venv\Scripts\python.exe"
   if (-not (Test-Path -LiteralPath $venvPython)) {
@@ -53,9 +64,6 @@ if ($Install) {
   Write-Host "Installing project dependencies..."
   & $executable -m pip install -r (Join-Path $projectRoot "requirements.txt")
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  # Prefer the archive included in the beginner ZIP; source downloads use
-  # the same pinned build and checksum. Ordinary startup never downloads.
-  & (Join-Path $PSScriptRoot 'install-poppler.ps1') -Download
 }
 if ($Check) {
   if ($Demo) { $env:LITERATURE_REVIEWER_DEMO = "1" }
@@ -65,10 +73,11 @@ if ($Check) {
 
 $dependencyExit = 1
 try {
-  & $executable @prefix -c "import pypdf, pdf2image, PIL" 2>$null
+  & $executable @prefix -c "import pypdf" 2>$null
   $dependencyExit = $LASTEXITCODE
 } catch { }
 if ($dependencyExit -ne 0) {
+  Write-Host "Double-click setup.cmd to create this project's environment and install its dependencies."
   Write-Host "Missing Python dependencies. From the project folder, run:"
   Write-Host "  & '$executable' $($prefix -join ' ') -m pip install -r requirements.txt"
   exit 1

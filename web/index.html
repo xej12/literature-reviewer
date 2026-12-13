@@ -6,17 +6,18 @@
   <title>Literature Reviewer</title>
   <script src="/static/theme.js?v=theme-2"></script>
   <link rel="stylesheet" href="/static/vendor/pdfjs/web/pdf_viewer.css" />
-  <link rel="stylesheet" href="/static/styles.css?v=research-1" />
-  <link rel="stylesheet" href="/static/translation.css?v=selection-notes-4" />
+  <link rel="stylesheet" href="/static/vendor/heti/heti.min.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=route-1" />
+  <link rel="stylesheet" href="/static/translation.css?v=route-1" />
   <link rel="stylesheet" href="/static/vendor/katex/katex.min.css" />
-  <link rel="stylesheet" href="/static/notes.css?v=card-dialogue-1" />
   <link rel="stylesheet" href="/static/discovery.css?v=discovery-3" />
-  <link rel="stylesheet" href="/static/workspace.css?v=workspace-1" />
-  <link rel="stylesheet" href="/static/research-pages.css?v=research-pages-1" />
-  <link rel="stylesheet" href="/static/reading-views.css?v=reading-views-1" />
+  <link rel="stylesheet" href="/static/workspace.css?v=route-1" />
+  <link rel="stylesheet" href="/static/desk.css?v=route-1" />
+  <link rel="stylesheet" href="/static/memory.css?v=route-1" />
+  <link rel="stylesheet" href="/static/cards.css?v=route-1" />
   <link rel="stylesheet" href="/static/updates.css?v=updates-1" />
   <link rel="stylesheet" href="/static/theme.css?v=theme-1" />
-  <link rel="stylesheet" href="/static/theme-reading.css?v=theme-reading-2" />
+  <link rel="stylesheet" href="/static/theme-reading.css?v=route-1" />
 </head>
 <body>
   <!-- Selected Lucide SVGs; licenses in /static/vendor/lucide/LICENSE. -->
@@ -25,14 +26,6 @@
       <rect width="8" height="18" x="3" y="3" rx="1" />
   <path d="M7 3v18" />
   <path d="M20.4 18.9c.2.5-.1 1.1-.6 1.3l-1.9.7c-.5.2-1.1-.1-1.3-.6L11.1 5.1c-.2-.5.1-1.1.6-1.3l1.9-.7c.5-.2 1.1.1 1.3.6Z" />
-    </symbol>
-    <symbol id="workspace-icon-notebook-pen" viewBox="0 0 24 24">
-      <path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4" />
-  <path d="M2 6h4" />
-  <path d="M2 10h4" />
-  <path d="M2 14h4" />
-  <path d="M2 18h4" />
-  <path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z" />
     </symbol>
     <symbol id="workspace-icon-layers" viewBox="0 0 24 24">
       <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
@@ -77,6 +70,17 @@
   <circle cx="12" cy="12" r="6" />
   <circle cx="12" cy="12" r="2" />
     </symbol>
+    <!-- Reading desk and memory chain. -->
+    <symbol id="desk-icon-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></symbol>
+    <symbol id="desk-icon-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol>
+    <symbol id="desk-icon-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+    <symbol id="desk-icon-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" /></symbol>
+    <symbol id="desk-icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></symbol>
+    <symbol id="desk-icon-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /></symbol>
+    <symbol id="desk-icon-external" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol>
+    <symbol id="desk-icon-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+    <symbol id="desk-icon-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+    <symbol id="desk-icon-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
   </svg>
   <header class="topbar">
     <div class="workspace-brand">
@@ -108,13 +112,13 @@
       <div class="sidebar-title">阅读工作台</div>
       <nav class="workspace-nav" aria-label="工作台">
         <div class="library-nav"><button id="nav-library" class="workspace-link active" aria-expanded="false" aria-controls="library-tree"><span class="workspace-nav-label"><svg class="workspace-icon" aria-hidden="true"><use href="#workspace-icon-library-big"></use></svg>文献库</span><svg class="workspace-icon workspace-caret" aria-hidden="true"><use href="#workspace-icon-chevron-down"></use></svg></button><div id="library-tree" hidden><button class="collection active" data-key=""><span>全部文献</span><strong id="all-count">—</strong></button><div id="collections" class="collection-list"></div></div></div>
-        <button id="nav-notes" class="workspace-link"><span class="workspace-nav-label"><svg class="workspace-icon" aria-hidden="true"><use href="#workspace-icon-notebook-pen"></use></svg>我的笔记</span><strong id="notes-count">0</strong></button>
+        <button id="nav-memory" class="workspace-link"><span class="workspace-nav-label"><svg class="workspace-icon" aria-hidden="true"><use href="#workspace-icon-network"></use></svg>记忆链</span></button>
         <button id="nav-cards" class="workspace-link"><span class="workspace-nav-label"><svg class="workspace-icon" aria-hidden="true"><use href="#workspace-icon-layers"></use></svg>我的卡片</span><strong id="cards-count">0</strong></button>
-        <button id="nav-discover" class="workspace-link"><span class="workspace-nav-label"><svg class="workspace-icon" aria-hidden="true"><use href="#workspace-icon-network"></use></svg>联合查找</span></button>
+        <button id="nav-discover" class="workspace-link"><span class="workspace-nav-label"><svg class="workspace-icon" aria-hidden="true"><use href="#workspace-icon-search"></use></svg>联合查找</span></button>
       </nav>
       <div class="sidebar-footer">
         <div class="library-sync"><span class="sidebar-footer-label">文献库同步</span><button id="refresh-library" class="secondary-button"><svg class="workspace-icon" aria-hidden="true"><use href="#workspace-icon-refresh-cw"></use></svg>刷新文献库</button><span id="sync-status" role="status">正在读取本电脑 Zotero…</span></div>
-        <div class="privacy-note"><span class="dot"></span>资料保存在本电脑<br><small>文献只读 · 写笔记不消耗 Token</small></div>
+        <div class="privacy-note"><span class="dot"></span>资料保存在本电脑<br><small>文献只读 · 打开已保存内容不消耗 Token</small></div>
       </div>
     </aside>
     <section id="library-content" class="content">
@@ -153,10 +157,19 @@
       <div id="items" class="items"></div>
       <nav id="library-pagination" class="library-pagination" aria-label="文献列表分页"></nav>
     </section>
-    <section id="notes-workspace" class="notes-workspace hidden" aria-label="我的笔记">
-      <header class="notes-heading"><div><div class="eyebrow">MY RESEARCH NOTES</div><h2>我的笔记</h2><p>记录理解、疑问和证据，让阅读留下自己的痕迹。</p></div><button id="notes-new" class="primary-button">＋ 新建笔记</button></header>
-      <p id="notes-message" class="notes-message hidden" role="status"></p>
-      <div class="notebook-grid"><aside class="notebook-list"><label class="notes-search-label" for="notes-search">查找笔记</label><input id="notes-search" type="search" placeholder="搜索标题、正文或关联文献" /><div id="notes-filter"></div><div id="notes-list"></div></aside><section id="note-editor-panel" class="note-editor-panel" aria-label="笔记编辑区"></section></div>
+    <section id="memory-workspace" class="memory hidden" aria-label="记忆链">
+      <header class="memory-head">
+        <div><div class="eyebrow">MEMORY CHAIN</div><h2>记忆链</h2><p id="memory-counts"></p></div>
+        <div class="memory-tools">
+          <label class="memory-search"><svg class="workspace-icon" aria-hidden="true"><use href="#workspace-icon-search"></use></svg><input id="memory-search" type="search" placeholder="搜索概念、译名或论文…" aria-label="搜索记忆链" /></label>
+          <label class="memory-scope">论文<select id="memory-paper"></select></label>
+        </div>
+      </header>
+      <p id="memory-message" class="cards-message hidden" role="status"></p>
+      <div class="memory-body">
+        <div class="memory-stage"><div id="memory-legend" class="memory-legend"></div><div id="memory-canvas" class="memory-canvas"></div></div>
+        <aside id="memory-panel" class="memory-panel" aria-label="所选内容的详情"></aside>
+      </div>
     </section>
     <section id="cards-workspace" class="cards-workspace hidden" aria-label="我的卡片">
       <header class="cards-heading"><div><div class="eyebrow">MY READING CARDS</div><h2>我的卡片</h2><p>阅读时保存不熟悉的内容，集中查看和继续理解。</p></div></header>
@@ -165,7 +178,48 @@
       <section id="card-detail-view" class="card-detail-view hidden" aria-label="卡片详情"></section>
     </section>
   </main>
-  <main id="detail" class="detail hidden" aria-label="文献详情"></main>
+  <!-- The reading desk: route, PDF and lessons side by side. desk.js fills it. -->
+  <main id="reading-desk" class="desk hidden" aria-label="阅读台">
+    <header class="desk-bar">
+      <button id="desk-back" class="desk-bar-button" type="button"><svg class="workspace-icon" aria-hidden="true"><use href="#desk-icon-arrow-left"></use></svg><span>文献库</span></button>
+      <div class="desk-bar-title"><span id="desk-type" class="desk-kicker"></span><h2 id="desk-title"></h2></div>
+      <div class="desk-bar-actions">
+        <button id="desk-route-toggle" class="desk-bar-button" type="button" aria-pressed="true" aria-controls="desk-route"><svg class="workspace-icon" aria-hidden="true"><use href="#desk-icon-panel-left"></use></svg><span>路线</span></button>
+        <button id="desk-info-button" class="desk-bar-button" type="button"><svg class="workspace-icon" aria-hidden="true"><use href="#desk-icon-info"></use></svg><span>文献信息</span></button>
+      </div>
+    </header>
+    <div class="desk-body">
+      <aside id="desk-route" class="desk-route" aria-label="阅读路线"></aside>
+      <section class="desk-source" aria-label="论文原文">
+        <div class="desk-toolbar">
+          <div class="desk-group">
+            <button id="desk-prev" class="desk-tool" type="button" aria-label="上一页"><svg class="workspace-icon" aria-hidden="true"><use href="#desk-icon-chevron-left"></use></svg></button>
+            <label class="desk-page-label">第 <input id="desk-page" type="number" min="1" value="1" aria-label="页码" /> 页<span class="desk-page-total">· 共 <span id="desk-page-count">–</span> 页</span></label>
+            <button id="desk-next" class="desk-tool" type="button" aria-label="下一页"><svg class="workspace-icon" aria-hidden="true"><use href="#desk-icon-chevron-right"></use></svg></button>
+          </div>
+          <div class="desk-group">
+            <button id="desk-zoom-out" class="desk-tool" type="button" aria-label="缩小"><svg class="workspace-icon" aria-hidden="true"><use href="#desk-icon-minus"></use></svg></button>
+            <span id="desk-zoom-label" class="desk-zoom-label">–</span>
+            <button id="desk-zoom-in" class="desk-tool" type="button" aria-label="放大"><svg class="workspace-icon" aria-hidden="true"><use href="#desk-icon-plus"></use></svg></button>
+            <button id="desk-fit" class="desk-tool text" type="button">适应宽度</button>
+          </div>
+          <div class="desk-group">
+            <button id="desk-capture-toggle" class="desk-tool text" type="button" aria-pressed="false"><svg class="workspace-icon" aria-hidden="true"><use href="#desk-icon-scan"></use></svg>框选图表</button>
+            <button id="desk-figure-page" class="desk-tool text" type="button" data-figure-page>解析本页</button>
+            <button id="desk-open-file" class="desk-tool text" type="button" data-open-file>原文件<svg class="workspace-icon" aria-hidden="true"><use href="#desk-icon-external"></use></svg></button>
+          </div>
+        </div>
+        <div id="desk-viewer-wrap" class="desk-viewer-wrap">
+          <div id="desk-viewer" class="desk-viewer"></div>
+          <div id="desk-capture" class="desk-capture" hidden></div>
+          <p id="desk-capture-hint" class="desk-capture-hint" hidden>拖出图表的范围，连同图题、坐标轴和图例。<button type="button" class="text-button" data-capture-cancel>取消</button></p>
+          <p id="desk-source-status" class="desk-source-status" role="status"></p>
+        </div>
+      </section>
+      <section class="desk-side" aria-label="讲解与解析"><div id="desk-lesson" class="desk-lesson"></div></section>
+      <aside id="desk-info" class="desk-info" hidden aria-label="文献信息"></aside>
+    </div>
+  </main>
   <main id="discovery-workspace" class="discovery-workspace hidden" aria-label="发现相关文献"></main>
   <main id="joint-workspace" class="discovery-workspace hidden" aria-label="联合查找文献"></main>
   <div id="update-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="update-title">
@@ -176,7 +230,7 @@
       <progress id="update-progress" max="100" class="hidden" aria-label="安装包下载进度"></progress>
       <p id="update-reason" class="update-reason hidden"></p>
       <details id="update-notes-wrap" class="update-notes hidden"><summary>查看更新说明</summary><pre id="update-notes"></pre></details>
-      <p class="update-preserve">更新会保留 API 设置、笔记、卡片和已保存解读。下载时请保留运行窗口；安装完成后页面会重新连接。检查更新不消耗模型 Token。</p>
+      <p class="update-preserve">更新会保留 API 设置、卡片和已保存的讲解与路线。下载时请保留运行窗口；安装完成后页面会重新连接。检查更新不消耗模型 Token。</p>
       <p id="update-error" class="update-error hidden" role="alert"></p>
       <div class="modal-actions update-actions"><a id="update-release-link" href="https://github.com/xej12/literature-reviewer/releases/latest" target="_blank" rel="noopener noreferrer">GitHub 发布页面 ↗</a><button id="check-update" class="secondary-button">检查更新</button><button id="install-update" class="primary-button hidden">立即更新</button><button id="reload-update" class="primary-button hidden">刷新并使用新版</button></div>
     </section>
@@ -213,11 +267,11 @@
       <label class="setting-field"><span>模型名称</span><input id="setting-model" placeholder="gpt-4o-mini" /></label>
       <label class="setting-field"><span>API Key <em>留空则保留已保存的 Key</em></span><input id="setting-api-key" type="password" placeholder="sk-…" /></label>
       <div class="generation-settings">
-        <h3>论文 / 术语深度解读</h3>
+        <h3>阅读路线与讲解</h3>
         <label class="setting-field"><span>输出预算 <em>留空使用服务默认值，包含模型的思考用量</em></span><input id="setting-output-tokens" type="number" min="1024" max="393216" step="1024" placeholder="自动 · 推荐" /></label>
         <label class="setting-field"><span>思考模式</span><select id="setting-thinking-mode"><option value="auto">跟随服务默认（推荐）</option><option value="low">较轻思考</option><option value="high">深入思考</option><option value="max">最大思考</option><option value="off">关闭思考</option></select></label>
         <p id="generation-settings-hint" class="generation-settings-hint"></p>
-        <p class="generation-settings-hint">预算是单次请求的上限，按实际用量计费。调整后在论文中点击重新生成才会调用模型；不会自动重试。</p>
+        <p class="generation-settings-hint">预算是单次请求的上限，按实际用量计费。调整后在阅读台中点击重新生成才会调用模型；不会自动重试。</p>
       </div>
       <div id="settings-message" class="settings-message"></div>
       <div class="modal-actions"><a class="text-button settings-backup" href="/api/backup">导出本地备份</a><button id="cancel-settings" class="text-button">取消</button><button id="test-model" class="secondary-button">测试连接</button><button id="save-settings" class="primary-button">保存配置</button></div>
@@ -226,35 +280,28 @@
   <div id="welcome-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
     <div class="modal-card welcome-card">
       <div class="modal-head"><div><div class="eyebrow">FIRST VISIT</div><h2 id="welcome-title">先用 3 分钟熟悉工作台</h2></div><button id="close-welcome" class="close-button" aria-label="关闭首次使用提示">×</button></div>
-      <p class="modal-intro">这是本地优先的 Zotero 文献理解工具。你可以先看界面，再连接自己的文献库和模型；浏览、查看缓存和写笔记都不会调用模型。</p>
+      <p class="modal-intro">这是本地优先的 Zotero 文献理解工具。你可以先看界面，再连接自己的文献库和模型；浏览文献和打开已保存的内容都不会调用模型。</p>
       <div class="welcome-steps">
         <div><strong>1 · 连接文献</strong><span>启动 Zotero 后点击“刷新文献库”，网站只读取本电脑的文献和附件。</span></div>
         <div><strong>2 · 配置模型</strong><span>在右上角填写自己的 API 地址、模型和 Key；配置保存在本电脑。</span></div>
-        <div><strong>3 · 从原文开始</strong><span>先打开 PDF，再按需生成解读、术语、图表和笔记。已生成结果会保存。</span></div>
+        <div><strong>3 · 从阅读路线开始</strong><span>打开一篇论文，先规划只属于它的阅读路线，再按节生成讲解；读过的概念会汇入记忆链。</span></div>
       </div>
       <p id="welcome-demo-note" class="welcome-demo-note hidden">当前是示例模式：不会读取 Zotero，也不会发送模型请求。想体验真实文献，请按安装指南启动并连接 Zotero。</p>
       <div class="modal-actions welcome-actions"><a class="text-button" href="https://github.com/xej12/literature-reviewer/blob/main/docs/installation.md" target="_blank" rel="noopener">查看安装指南 ↗</a><button id="welcome-settings" class="secondary-button">配置模型</button><button id="dismiss-welcome" class="primary-button">开始使用</button></div>
     </div>
   </div>
-  <div id="analysis-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="analysis-modal-title">
-    <div class="analysis-modal-card">
-      <div class="modal-head"><div><div id="analysis-modal-eyebrow" class="eyebrow">PAPER ANALYSIS</div><h2 id="analysis-modal-title">论文解读</h2></div><button id="close-analysis" class="close-button" aria-label="关闭解读，取消正在进行的生成">×</button></div>
-      <div id="analysis-modal-body" class="analysis-modal-body"></div>
-    </div>
-  </div>
   <script src="/static/reading.js?v=research-1"></script>
   <script src="/static/research-suggestions.js?v=research-1"></script>
   <script src="/static/vendor/katex/katex.min.js"></script>
-  <script src="/static/deep-reading.js?v=reading-views-1"></script>
-  <script src="/static/app.js?v=reading-views-1"></script>
-  <script src="/static/translation.js?v=reading-views-1"></script>
-  <script src="/static/pdf-reader.js?v=formula-source-1"></script>
-  <script src="/static/term-reading.js?v=term-reading-1"></script>
-  <script src="/static/vendor/markdown-it/markdown-it.min.js"></script>
-  <script src="/static/notes.js?v=updates-1"></script>
+  <script src="/static/reading-render.js?v=route-1"></script>
+  <script src="/static/app.js?v=route-1"></script>
+  <script src="/static/translation.js?v=route-1"></script>
+  <script src="/static/desk.js?v=route-1"></script>
+  <script src="/static/memory.js?v=route-1"></script>
+  <script src="/static/cards.js?v=route-1"></script>
   <script src="/static/discovery-export.js?v=discovery-3"></script>
   <script src="/static/discovery.js?v=discovery-3"></script>
   <script src="/static/joint-discovery.js?v=discovery-3"></script>
-  <script src="/static/updates.js?v=updates-1"></script>
+  <script src="/static/updates.js?v=route-1"></script>
 </body>
 </html>

@@ -26,7 +26,17 @@ Thumbs.db
 dist/
 .updates/
 release-files.json
+# Versions before 0.6 kept a Poppler runtime here. Upgraded installs may still have
+# one on disk; it is unused and must not be committed.
 vendor/poppler/*.zip
 vendor/poppler/*.download
 vendor/poppler/runtime/
 vendor/poppler/.install-*/
+
+# Reading routes and memory graph caches (personal reading data).
+data/routes/
+
+# Local measurement artifacts and planning notes: contain library keys, titles
+# and token spend, so they stay on this machine like data/.
+benchmarks/
+references/uplift-plan.md

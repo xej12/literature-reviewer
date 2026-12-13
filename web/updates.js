@@ -78,7 +78,6 @@
     try {
       if (analysisGeneration) throw Error('还有解读正在生成，请等生成结束后再更新。');
       if (document.querySelector('.modal:not(.hidden):not(#update-modal)')) throw Error('请先完成并关闭其他设置或阅读窗口，再更新程序。');
-      if (typeof window.notesWorkspace?.flush === 'function' && !await window.notesWorkspace.flush()) throw Error('笔记尚未保存成功，请先保存笔记再更新。');
       const cardSummary = document.querySelector('#card-summary-input');
       if (cardSummary && cardSummary.value !== (cardSummary.dataset.savedSummary || '')) throw Error('卡片总结还有未保存的修改，请先点击“保存修改”再更新。');
       if (document.querySelector('#card-question')?.value.trim()) throw Error('卡片里还有未发送的问题，请先处理或暂存后再更新。');

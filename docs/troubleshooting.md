@@ -13,15 +13,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Check
 | 现象 | 优先检查 |
 | --- | --- |
 | `python` 不是命令，或打开 Microsoft Store | 重新安装 Python 并勾选 PATH，关闭旧终端后重开；已有 Python Launcher 时用 `py -3 --version` 确认 |
-| `No module named pypdf/pdf2image/PIL` | 用 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`；不要给另一个 Python 装依赖 |
+| `No module named pypdf` | 用 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`；不要给另一个 Python 装依赖 |
+| 已安装依赖，双击 `start.cmd` 仍提示 `Missing Python dependencies` | 查看启动窗口的 `Using Python:` 路径。多套 Python 的依赖不互通；启动器会优先选择依赖齐全的可用环境。若都不齐全，双击 `setup.cmd` 建立项目专用环境；使用 `-Python` 时只检查你指定的那一套 |
 | pip 下载超时、证书或代理报错 | 检查网络、系统时间及组织代理；使用自己信任的软件源，不要通过关闭证书校验来掩盖错误 |
 | 无法执行 PowerShell 脚本 | 按安装指南使用带 `-NoProfile -ExecutionPolicy Bypass -File` 的命令；它只影响该进程。组织策略仍可能限制运行 |
 | `WinError 10048` / 地址已占用 | 可能已有服务在运行，先尝试打开网页；或使用下面的备用端口 |
 | `ModuleNotFoundError: winreg` | 当前版本只支持 Windows；不要把 macOS/Linux 安装当成已支持的流程 |
-| 双击 `start.cmd` 后提示找不到 Python | 先安装 Python 3.11+，再双击 `setup.cmd`；新手 ZIP 包含 Poppler，但不包含 Python 本身 |
-| `Poppler archive failed its SHA256 integrity check` | 安装包可能损坏，重新下载新手 ZIP；不要跳过校验 |
-| `Poppler download` 失败 | 源码 ZIP 不含二进制，可改下载 Releases 中的新手 ZIP；有包时不需访问上游下载地址 |
-| `Incomplete Poppler install` | 关闭网站，把 `vendor/poppler/runtime` 重命名为 `runtime-old` 后再运行 `setup.cmd`；不要移动个人 `data/` |
+| 双击 `start.cmd` 后提示找不到 Python | 先安装 Python 3.11+，再双击 `setup.cmd`；新手 ZIP 不包含 Python 本身 |
 
 换一个端口，不影响原来的服务：
 
@@ -47,7 +45,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Port 87
 
 ## PDF 与图表
 
-**“Unable to get page count” / “Is poppler installed and in PATH?”：** 关闭网站后双击 `setup.cmd`，或按 [Poppler 自动安装说明](installation.md#安装-poppler图表功能需要) 单独补装，再重启。新手 ZIP 已包含 Poppler，源码 ZIP 会自动下载；无需手动修改系统 PATH。用上面的 `-Check` 检查项目是否找到工具，不要仅以终端直接输入 `pdfinfo` 是否成功判断。若工具已找到仍失败，请先尝试另一份正常 PDF。
+**图表解析提示“缺少图表图像或图像过大”：** 0.6 起图表由网页直接从 PDF 截取，不再使用 Poppler。请在阅读台刷新页面（Ctrl+F5）后重新框选；单张图片超过约 6 MB 时把范围框小一些。已保存的解析不受影响。
 
 **原始 PDF 能打开，文字解读却提示无正文：** PDF 可能是扫描件、文字以轮廓绘制或提取失败。当前不提供 OCR；有文字层的 PDF 更适合全文深读。
 
@@ -103,9 +101,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Port 87
 
 **提示有任务未完成：** 等生成、卡片问答、检索和保存结束后再点更新；未保存卡片总结或问题也需先处理。更新期间其他标签页的写入操作会暂时拒绝，页面内容和浏览器草稿不会被主动清空。
 
-**新版依赖或 Poppler 有变化：** 为保留可恢复的旧环境，此类版本需按发布说明手动升级。下载校验失败则直接重试或重新下载完整安装包，不要关闭校验。
+**新版依赖有变化：** 为保留可恢复的旧环境，此类版本需按发布说明手动升级。下载校验失败则直接重试或重新下载完整安装包，不要关闭校验。
 
 **更新后长时间无法连接：** 查看原启动窗口，等待自动恢复；如果窗口已关闭，重新双击 `start.cmd`。保留 `.updates/` 便于恢复，日志位于 `.updates/update.log`。恢复未完成时不要覆盖唯一备份或删除 data/，可将新版解压到新目录，再手动复制自己的 data/。
+
+**从 0.5.x 升级到 0.6：** 依赖列表去掉了 pdf2image 与 Pillow，更新器会停止并提示手动升级。手动升级后，旧版本留下的 `vendor/poppler/` 文件夹可以删除；`data/` 中的旧笔记文件会原样保留，但界面不再显示笔记功能。
 
 ## 仍然没解决，如何反馈
 

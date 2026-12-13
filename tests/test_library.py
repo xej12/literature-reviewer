@@ -1,6 +1,7 @@
 """Verify conservative display deduplication without modifying Zotero."""
 import copy
 import importlib.util
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -47,11 +48,19 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(empty["collection"], "EMPTY")
             self.assertEqual(empty["progress"]["total"], 0)
 
+    def write(self, directory, name, value):
+        path = Path(directory) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value), encoding="utf-8")
+
     def test_progress_uses_saved_results_and_filtering_precedes_limit(self):
         store, _ = self.collection_store()
-        with tempfile.TemporaryDirectory() as directory, patch.object(reviewer, "ANALYSIS_DIR", Path(directory)), patch.object(reviewer, "generate_summary", side_effect=AssertionError("No model calls")):
-            reviewer.save_analysis("READ", "summary", {"summary": {"findings": "Saved"}})
-            reviewer.save_analysis("READ", "terms", {"terms": [{"term": "Saved term"}]})
+        with tempfile.TemporaryDirectory() as directory, patch.object(reviewer, "ANALYSIS_DIR", Path(directory) / "analysis"), \
+                patch.object(reviewer, "ROUTE_DIR", Path(directory) / "routes"), patch.object(reviewer, "DEEP_READING_DIR", Path(directory) / "deep"), \
+                patch.object(reviewer, "TERM_READING_DIR", Path(directory) / "terms"):
+            # A route marks the paper as read; an earlier term list and a figure still count.
+            self.write(directory, "routes/READ.json", {"itemKey": "READ", "versions": [{"fingerprint": "f", "schemaVersion": 1, "plan": {"thesis": "t"}}]})
+            self.write(directory, "analysis/READ.json", {"terms": [{"term": "Saved term", "explanation": "x"}]})
             reviewer.save_figure("READ", "PDF:1", {"figure": {"description": "Saved figure"}})
             result = store.library(limit=1)
             self.assertEqual(result["progress"], {"total": 2, "summary": 1, "unread": 1, "terms": 1, "figures": 1})
@@ -62,15 +71,19 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual([i["key"] for i in store.library(status="unread", limit=1)["items"]], ["UNREAD"])
             self.assertEqual(store.library(collection="ACTIVE")["progress"]["total"], 1)
             self.assertEqual(store.library(query="no such title")["progress"]["total"], 0)
-            reviewer.save_analysis("UNREAD", "summary", {"summary": {"findings": "New saved result"}})
+            self.write(directory, "deep/UNREAD.json", {"itemKey": "UNREAD", "versions": [{"fingerprint": "f", "schemaVersion": 1, "sections": {"s-1": {"title": "x", "blocks": []}}}]})
             self.assertEqual(store.library()["progress"]["summary"], 2)
 
     def test_missing_empty_or_broken_cache_is_not_marked_complete(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(reviewer, "ANALYSIS_DIR", Path(directory)):
+        with tempfile.TemporaryDirectory() as directory, patch.object(reviewer, "ANALYSIS_DIR", Path(directory)), \
+                patch.object(reviewer, "ROUTE_DIR", Path(directory) / "routes"), patch.object(reviewer, "DEEP_READING_DIR", Path(directory) / "deep"), \
+                patch.object(reviewer, "TERM_READING_DIR", Path(directory) / "terms"):
             self.assertFalse(reviewer.analysis_status("MISSING")["summary"])
             for value in ('{"summary":null,"terms":[],"figures":{}}', '{broken', '[]'):
                 (Path(directory) / "EMPTY.json").write_text(value, encoding="utf-8")
-                self.assertEqual(reviewer.analysis_status("EMPTY"), {"summary": False, "terms": False, "figures": False, "figureCount": 0})
+                self.assertEqual(reviewer.analysis_status("EMPTY"), {"summary": False, "route": False, "terms": False, "figures": False, "figureCount": 0})
+            self.write(directory, "terms/EMPTY.json", {"itemKey": "EMPTY", "versions": [{"fingerprint": "f", "schemaVersion": 1, "sections": {"term-1": {"term": "x", "blocks": []}}}]})
+            self.assertTrue(reviewer.analysis_status("EMPTY")["terms"])
 
     def test_zotero_trash_is_excluded_before_display_grouping(self):
         conn = sqlite3.connect(":memory:")

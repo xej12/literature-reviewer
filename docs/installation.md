@@ -12,14 +12,13 @@
 | Python 3.11+ | 必需 | 推荐 Python 3.11 或 3.12；无需安装 Codex |
 | Zotero 桌面版 | 必需 | 需要本电脑 `zotero.sqlite`，PDF 附件也应下载到本电脑 |
 | 自己的模型 API | AI 功能需要 | 兼容 OpenAI **Chat Completions**；订阅聊天网站不等于拥有 API 额度 |
-| Poppler | 自动配置 | Windows x64 新手 ZIP 已包含；`setup.cmd` 校验并解压，无需手动改 PATH |
 | Git、Node.js | 普通使用不需要 | Git 用于克隆/协作；Node.js 只用于开发时的前端测试 |
 
 从 [Zotero 官网](https://www.zotero.org/download/) 安装桌面版。在 Zotero 里打开一篇带 PDF 的论文，确认附件确实在本电脑。不需要开放 Zotero 本地 API，也不需要安装配套插件；本项目直接只读访问本电脑数据库。
 
 ## 2. 下载并解压项目
 
-推荐下载 [Windows x64 新手 ZIP（内含 Poppler）](https://github.com/xej12/literature-reviewer/releases/latest/download/literature-reviewer-windows-x64.zip)，右键解压。也可打开 [Releases](https://github.com/xej12/literature-reviewer/releases/latest)，在 Assets 选择 `literature-reviewer-windows-x64.zip`，不是自动生成的 Source code ZIP。进入解压后含 `setup.cmd`、`README.md` 和 `scripts` 的那一层文件夹。
+推荐下载 [Windows x64 新手 ZIP](https://github.com/xej12/literature-reviewer/releases/latest/download/literature-reviewer-windows-x64.zip)，右键解压。也可打开 [Releases](https://github.com/xej12/literature-reviewer/releases/latest)，在 Assets 选择 `literature-reviewer-windows-x64.zip`，不是自动生成的 Source code ZIP。进入解压后含 `setup.cmd`、`README.md` 和 `scripts` 的那一层文件夹。
 
 建议放在自己的普通可写目录，例如 `D:\tools\literature-reviewer`。实际解压目录可能叫 `literature-reviewer-main`，没有关系。不要放在 `Program Files` 或直接在 ZIP 中运行。
 
@@ -30,9 +29,9 @@ git clone https://github.com/xej12/literature-reviewer.git
 cd literature-reviewer
 ```
 
-**Code → Download ZIP** 或 Git 克隆也可使用；这两种源码下载不含 Poppler 二进制，安装脚本会自动联网补齐。ZIP 用户不需要另外安装 Git。
+**Code → Download ZIP** 或 Git 克隆也可使用。ZIP 用户不需要另外安装 Git。
 
-安装好 Python 后，在项目根目录双击 **`setup.cmd`**：自动创建虚拟环境、联网安装 Python 依赖、校验并解压 Poppler，然后直接启动网站。使用新手 ZIP 时 Poppler 无需再下载；使用源码时会下载约 42 MiB 的固定版本并核验 SHA256。无需管理员权限或手动配置 PATH。普通 `start.cmd` 不会自动联网安装。
+安装好 Python 后，在项目根目录双击 **`setup.cmd`**：自动创建虚拟环境、联网安装 Python 依赖。无需管理员权限或手动配置 PATH。普通 `start.cmd` 不会自动联网安装。
 
 ## 3. 安装 Python 与依赖
 
@@ -46,7 +45,6 @@ cd literature-reviewer
 python --version
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-poppler.ps1 -Download
 ```
 
 第一行应显示 `Python 3.11` 或更高版本；依赖安装结束且没有报错后继续。若只有 `py` 命令可用，可把前两行的 `python` 换为 `py -3`，第三行保持原样。无需运行 `Activate.ps1`。
@@ -61,7 +59,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-poppler.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Check
 ```
 
-`[FAIL]` 表示应先修复的问题；缺少 Poppler 或未找到 Zotero 会显示 `[WARN]`。检查不会调用模型、联网或输出 API Key。它只检查依赖能否被找到，不代替后面的实际 PDF 试用。
+`[FAIL]` 表示应先修复的问题；未找到 Zotero 会显示 `[WARN]`。检查不会调用模型、联网或输出 API Key。它只检查依赖能否被找到，不代替后面的实际 PDF 试用。
 
 启动：
 
@@ -81,7 +79,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Demo
 ```
 
-示例模式包含一篇随项目分发的短示例 PDF，明确标记为“示例模式”，不会读取 Zotero、不会读取个人文件，也不会发送模型请求。可以用它体验 PDF 打开、页码导航和笔记；点击生成解读时会被明确拦截。关闭窗口后，按上面的普通启动命令运行即可回到自己的文献库。
+示例模式包含一篇随项目分发的短示例 PDF，明确标记为“示例模式”，不会读取 Zotero、不会读取个人文件，也不会发送模型请求。可以用它体验 PDF 打开和页码导航；点击生成解读时会被明确拦截。关闭窗口后，按上面的普通启动命令运行即可回到自己的文献库。
 
 虚拟环境缺依赖时，启动器会提示使用选中的 Python 安装依赖；不要在另一个 Python 环境中重复安装。
 
@@ -119,21 +117,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 环境变量 `LITERATURE_REVIEWER_*` 或 `OPENAI_*` 可以覆盖网页里的模型地址、Key 和名称。普通用户无需设置它们；“保存后仍用旧配置”时检查是否遗留了这些变量。
 
-## 安装 Poppler（图表功能需要）
+## 图表解析还需要什么
 
-**运行过 `setup.cmd` 就已经配置好，不需要另装或编辑 PATH。** 固定版本、来源与 SHA256 在 [manifest.json](../vendor/poppler/manifest.json)；许可证与源码入口见 [Poppler 说明](../vendor/poppler/README.md)。支持 Windows x64，不支持 ARM64。
-
-目录中 `vendor/poppler/windows-x64.zip` 是上游原始压缩包，安装时校验后解压到 `vendor/poppler/runtime/`。服务和环境检查会自动找到该目录，只调整当前进程的 PATH。终端直接输入 `pdfinfo` 找不到命令也不代表项目安装失败，应使用第 4 步环境检查。
-
-已有环境只想补装 Poppler，可执行：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-poppler.ps1 -Download
-```
-
-有包时直接解压，不下载；已有完整安装时只验证可执行文件。若下载失败，可下载新手 ZIP，或从清单中的固定上游地址获取原始 ZIP，放为 `vendor/poppler/windows-x64.zip` 后重试。校验失败时请重新下载，不要关闭校验。安装完成后重启网站。
-
-进阶用户仍可自行安装 Poppler 并配置用户 PATH；项目内没有运行时时才使用 PATH 中的版本。`pip install pdf2image` 本身不会安装 Poppler。
+不再需要 Poppler 或其他 PDF 渲染程序：图表由网页阅读器直接从本地 PDF 截取，随请求发送给你配置的模型，服务端不保存图片。只需要模型支持图片输入。0.5.x 及更早版本留下的 `vendor/poppler/` 文件夹已不使用，可以删除。
 
 ## 7. 可选：导入期刊分区数据
 
@@ -147,7 +133,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-poppler.ps
 
 ## 8. 完成首次试用
 
-打开一篇有本地 PDF 的论文 → 验证原文能打开 → 进入论文深度解读 → 只生成“阅读导览” → 关掉后再打开，确认可直接读取已保存结果。第一次生成会产生模型费用，第二次读缓存不会。
+打开一篇有本地 PDF 的论文 → 验证原文能打开 → 打开阅读台 → 规划阅读路线 → 只生成其中一节的讲解 → 关掉后再打开，确认可直接读取已保存结果。第一次生成会产生模型费用，第二次读缓存不会。
 
 之后按照 [使用指南](usage.md) 按需体验术语、翻译和图表。若报错，对照 [故障排查](troubleshooting.md)，无需从头重装全部软件。
 
@@ -157,15 +143,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-poppler.ps
 
 点击网页右上角 **软件更新**，可查看当前版本、最新正式版和更新说明。网站自动检查最多每天一次；也可点击“检查更新”立即重试。版本检查仅访问本项目 GitHub，不使用模型 API 或发送文献内容。
 
-1. 等解读生成、卡片提问、检索和保存任务完成。未保存的卡片总结请先点击“保存修改”，未发送的问题请自行暂存。更新按钮会先尝试保存当前笔记。
+1. 等解读生成、卡片提问、检索和保存任务完成。未保存的卡片总结请先点击“保存修改”，未发送的问题请自行暂存。
 2. 点击 **立即更新**。页面显示下载进度，校验 SHA256 和程序文件清单后才会暂停服务。
 3. 保持启动终端打开。启动器替换程序、启动新版并检查服务；成功后页面自动重新连接并刷新，通常不需要再次运行安装脚本。
 
-`data/`（API 设置、笔记、卡片、已存解读）、`.venv/`、`vendor/poppler/runtime/` 和额外个人文件不会被替换。更新只接受官方仓库完整的稳定版安装包和校验文件；不自动安装预发布版或降级。下载/校验失败不修改当前程序；文件替换或新版启动失败会自动恢复旧程序。
+`data/`（API 设置、卡片、已存讲解与阅读路线）、`.venv/` 和额外个人文件不会被替换。更新只接受官方仓库完整的稳定版安装包和校验文件；不自动安装预发布版或降级。下载/校验失败不修改当前程序；文件替换或新版启动失败会自动恢复旧程序。
 
 `.updates/last-backup/` 仅保存上次更新发生变化的程序文件，**不代替个人 data/ 备份**。不要在更新进行时删除 `.updates/`。断电或关机后重新双击 `start.cmd`，启动器会先尝试恢复未完成的文件替换。
 
-Git 开发目录只检查版本；Source code ZIP 缺少发行文件清单，不能自动替换。若程序文件被手动修改，或新版更换 Python 依赖/Poppler，更新会停止并提示手动升级，现有程序保留。
+Git 开发目录只检查版本；Source code ZIP 缺少发行文件清单，不能自动替换。若程序文件被手动修改，或新版更换 Python 依赖，更新会停止并提示手动升级，现有程序保留。
 
 ### v0.3.0 及更早版本首次迁移
 
@@ -174,6 +160,6 @@ Git 开发目录只检查版本；Source code ZIP 缺少发行文件清单，不
 1. 关闭旧版启动终端，备份原目录的 **data/** 文件夹。
 2. 将带更新功能的 Windows 新手安装包完整解压到一个新目录。
 3. 把旧版 data/ 复制到新版目录的同名位置，不要删除旧目录作为唯一备份。
-4. 双击新版 `setup.cmd`，打开网页后按 Ctrl+F5，检查文献、笔记、卡片、解读和设置。
+4. 双击新版 `setup.cmd`，打开网页后按 Ctrl+F5，检查文献、卡片、解读、阅读路线和设置。
 
 同一电脑、同一 Windows 账户下，加密的模型 Key 可随 data/ 保留；换电脑/账户请重新填写。Zotero 文献库独立于网站目录，无需迁移进安装包。

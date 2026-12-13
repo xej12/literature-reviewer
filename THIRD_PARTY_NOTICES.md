@@ -11,9 +11,13 @@
 | KaTeX | [0.16.22](https://github.com/KaTeX/KaTeX/releases/tag/v0.16.22) | 本地数学公式排版及字体 | [web/vendor/katex/LICENSE](web/vendor/katex/LICENSE)（MIT） |
 | PDF.js | [pdfjs-dist 5.4.149](https://www.npmjs.com/package/pdfjs-dist/v/5.4.149) / [源码](https://github.com/mozilla/pdf.js) | 原始版式 PDF 阅读、可选择文字层 | [web/vendor/pdfjs/LICENSE](web/vendor/pdfjs/LICENSE)（Apache-2.0） |
 | PDF.js 附带资源 | 随上述分发版本 | 字体、字符映射、色彩及图像解码 | 见下方资源许可 |
-| markdown-it | [15.0.3](https://www.npmjs.com/package/markdown-it/v/15.0.3) / [源码](https://github.com/markdown-it/markdown-it) | 本地笔记 Markdown 预览 | [web/vendor/markdown-it/LICENSE](web/vendor/markdown-it/LICENSE)（MIT） |
 | Lucide（精选 SVG） | [固定源码提交 1ef60af](https://github.com/lucide-icons/lucide/tree/1ef60af944de207e0d5176905a0759ba12e6ee8d) | 工作台导航及文献列表图标，作为 SVG sprite 内嵌于页面 | [web/vendor/lucide/LICENSE](web/vendor/lucide/LICENSE)（ISC，部分图标沿用 Feather MIT） |
 | Radix Colors（精选色值） | [固定源码提交 dbdb854](https://github.com/radix-ui/colors/blob/dbdb85470547c7d34b9001f48fddb08ded335979/src/dark.ts) | 文献库深色主题采用 Slate 中性色阶，其他语义色按本项目适配；未引入完整 npm 包 | [web/vendor/radix-colors/LICENSE](web/vendor/radix-colors/LICENSE)（MIT） |
+| force-graph | [1.52.1](https://www.npmjs.com/package/force-graph/v/1.52.1) / [源码](https://github.com/vasturiano/force-graph) | 记忆链关系图（画布上的力导向图） | [web/vendor/force-graph/LICENSE](web/vendor/force-graph/LICENSE)（MIT） |
+| Heti | [0.9.6](https://www.npmjs.com/package/heti/v/0.9.6) / [源码](https://github.com/sivan/heti) | 中文讲解的排版增强（中西文间距、标点挤压） | [web/vendor/heti/LICENSE](web/vendor/heti/LICENSE)（MIT） |
+| PDF.js 阅读器组件 | 随上述 pdfjs-dist 5.4.149 | 阅读台中的连续翻页阅读器（`web/vendor/pdfjs/web/pdf_viewer.mjs` 及其样式） | 同 PDF.js（Apache-2.0） |
+
+第三方组件的版本、来源文件与 SHA256 清单见 [web/vendor/README.md](web/vendor/README.md)。
 
 PDF.js 资源原许可保留于：
 
@@ -31,9 +35,8 @@ PDF.js 资源原许可保留于：
 Python 依赖由 [requirements.txt](requirements.txt) 声明：
 
 - [pypdf](https://github.com/py-pdf/pypdf)：PDF 文字提取，BSD-3-Clause。
-- [pdf2image](https://github.com/Belval/pdf2image)：调用 Poppler 渲染 PDF，MIT。
-- [Pillow](https://github.com/python-pillow/Pillow)：图像处理，HPND 等条款，以安装版本随附许可为准。
-- [Poppler](https://poppler.freedesktop.org/)：PDF 渲染工具，GPL-2.0-or-later。**Windows x64 新手 Release ZIP 捆绑未经修改的第三方 Windows 构建 26.09.0-0**；源码仓库仅跟踪安装脚本、版本清单和许可，安装时可自动下载同一构建。其 GPL 及各 DLL 的许可不由根 MIT 替代。版权、完整许可证、对应源码与构建补丁入口见 [vendor/poppler](vendor/poppler/README.md)。本项目通过独立命令行进程调用工具，未将 Poppler 链接进 Python 代码。
+
+0.6 起不再需要、捆绑或下载 pdf2image、Pillow 和 Poppler：图表由浏览器端 PDF.js 渲染后上传。
 
 ## 本机单独导入的数据
 
@@ -48,8 +51,7 @@ PDF、Zotero 元数据、个人术语表和模型生成记录由使用者提供�
 
 - [Local Citation Network](https://github.com/LocalCitationNetwork/LocalCitationNetwork.github.io)、[semanticscholar](https://github.com/danielnsilva/semanticscholar)、[PyAlex](https://github.com/J535D165/pyalex)、[Zotero Research Assistant](https://github.com/qiobn/zotero-research-assistant)、[Inciteful Zotero Plugin](https://github.com/inciteful-xyz/inciteful-zotero-plugin)：文献发现与引用关系的调研参考。当前独立实现公开 API 适配器，没有复制这些项目的源码或安装其完整系统，见 [调研与实现范围](references/discovery-research.md)。
 
-- [Better Notes for Zotero](https://github.com/windingwind/zotero-better-notes)：参考关联文献、模板与导出流程；未复制 AGPL 插件代码或模板。笔记模板由本项目自行编写。
-- [Vditor](https://github.com/Vanessa219/vditor)：参考编辑/预览与工具栏交互；当前没有集成其完整编辑器。见 [笔记调研](references/notes-research.md)。
+- [Better Notes for Zotero](https://github.com/windingwind/zotero-better-notes)：参考关联文献、模板与导出流程；未复制 AGPL 插件代码。
 
 - [DeepPaperNote](https://github.com/917Dhj/DeepPaperNote)：参考证据组织、机制解释和材料覆盖的思路，在本应用中独立实现。
 - [Translate for Zotero](https://github.com/windingwind/zotero-pdf-translate)、[NextAI Translator](https://github.com/nextai-translator/nextai-translator)：参考手动触发、术语优先和原译文对照的交互，没有复制其源码。

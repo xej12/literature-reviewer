@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import json
 import base64
+import binascii
 import hashlib
 import io
+import json
 import mimetypes
-import math
 import os
 import re
 import secrets
@@ -22,15 +22,14 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse, urlsplit
 
 from pypdf import PdfReader
-from pdf2image import convert_from_path
-from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import journal_metrics
 import reading_priority
+import reading_route
 import research_suggestions
 import deep_reading
 import model_output
@@ -38,25 +37,25 @@ import generation
 import translation
 import term_reading
 import figure_reading
+import lessons
+import memory_graph
 import request_jobs
-import notes
 import cards
 import discovery
 import discovery_joint
 import discovery_export
 import zotero_snapshot
 import secret_store
-import poppler_runtime
+import request_guard
 import updater
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
-poppler_runtime.configure(SKILL_DIR)
 WEB_DIR = SKILL_DIR / "web"
 SETTINGS_PATH = SKILL_DIR / "data" / "settings.json"
 ANALYSIS_DIR = SKILL_DIR / "data" / "analysis"
 DEEP_READING_DIR = SKILL_DIR / "data" / "deep-reading"
 TERM_READING_DIR = SKILL_DIR / "data" / "term-reading"
-NOTES_DIR = SKILL_DIR / "data" / "notes"
+ROUTE_DIR = SKILL_DIR / "data" / "routes"
 CARDS_DIR = SKILL_DIR / "data" / "cards"
 DEFAULT_PORT = int(os.environ.get("LITERATURE_REVIEWER_PORT", "8765"))
 APP_INSTANCE = os.environ.get('LITERATURE_REVIEWER_INSTANCE') or uuid.uuid4().hex
@@ -182,7 +181,6 @@ class ZoteroStore:
         self.db_path = self.data_dir / "zotero.sqlite"
         self.version = detect_zotero_version()
         self._pdf_cache: dict[str, dict[str, Any]] = {}
-        self._image_cache: dict[str, bytes] = {}
 
     def connect(self):
         # Zotero normally holds an exclusive lock even after startup. SQLite
@@ -420,22 +418,6 @@ class ZoteroStore:
             "hasText": bool(pages[page - 1].strip()),
         }
 
-    def pdf_page_image(self, attachment_key: str, page: int) -> bytes:
-        path = self.attachment_path(attachment_key)
-        if not path:
-            raise FileNotFoundError("找不到 PDF 附件")
-        cache_key = f"{attachment_key}:{page}:{path.stat().st_mtime_ns}"
-        if cache_key not in self._image_cache:
-            # A slightly higher raster resolution keeps axis labels and small
-            # table text usable both in the preview and for vision models.
-            rendered = convert_from_path(str(path), first_page=page, last_page=page, dpi=150, fmt="png")
-            if not rendered:
-                raise ValueError("无法渲染 PDF 页面")
-            stream = io.BytesIO()
-            rendered[0].save(stream, format="PNG")
-            self._image_cache[cache_key] = stream.getvalue()
-        return self._image_cache[cache_key]
-
     def analysis_context(self, key: str, max_chars: int = 30000) -> tuple[dict[str, Any], str]:
         item = self.item(key)
         if not item:
@@ -486,7 +468,6 @@ class DemoStore(ZoteroStore):
         self.data_dir = None
         self.db_path = None
         self._pdf_cache = {}
-        self._image_cache = {}
         self._demo_items = [{
             "key": "DEMO01", "itemType": "journalArticle",
             "title": "示例论文：从研究问题到可核实证据",
@@ -555,7 +536,8 @@ def public_model_config(config: dict[str, Any]) -> dict[str, Any]:
 
 def backup_archive() -> bytes:
     """Export local reading data without PDFs or the encrypted API secret."""
-    include = ("analysis", "deep-reading", "term-reading", "notes", "cards", "discovery", "reading-priority")
+    # notes/ is no longer written, but notes saved by earlier versions stay exportable here.
+    include = ("analysis", "deep-reading", "term-reading", "routes", "notes", "cards", "discovery", "reading-priority")
     root = SKILL_DIR / "data"
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -579,6 +561,15 @@ def backup_archive() -> bytes:
     return output.getvalue()
 
 
+def _same_origin(first: str, second: str) -> bool:
+    """Same scheme and host, ignoring case, a default port and the path."""
+    try:
+        a, b = (urlsplit(str(value or "").strip()) for value in (first, second))
+    except ValueError:
+        return False
+    return (a.scheme.lower(), (a.hostname or "").lower()) == (b.scheme.lower(), (b.hostname or "").lower()) and bool(a.hostname)
+
+
 def save_model_config(payload: dict[str, Any]) -> dict[str, Any]:
     base_url = str(payload.get("baseUrl", "")).strip().rstrip("/")
     model = str(payload.get("model", "")).strip()
@@ -586,7 +577,10 @@ def save_model_config(payload: dict[str, Any]) -> dict[str, Any]:
     if not base_url or not model:
         raise ValueError("请填写 API 地址和模型名称")
     if not api_key:
-        api_key = saved_model_config()["apiKey"]
+        saved = saved_model_config()
+        if saved["apiKey"] and not _same_origin(base_url, saved["baseUrl"]):
+            raise ValueError("API 地址已换到另一个服务，请填写该服务的 API Key；原 Key 不会发给新地址。")
+        api_key = saved["apiKey"]
     options = generation.settings({**saved_model_config(), **payload})
     candidate = {"baseUrl": base_url, "model": model, **options}
     if options["thinkingMode"] != "auto" and not generation.is_deepseek(candidate):
@@ -610,7 +604,12 @@ def test_model_connection(payload: dict[str, Any]) -> dict[str, Any]:
     model = str(payload.get("model", "")).strip()
     if not base_url or not model:
         raise ValueError("请先填写 API 地址和模型名称")
-    key = str(payload.get("apiKey", "")).strip() or saved_model_config()["apiKey"]
+    saved = saved_model_config()
+    # The stored key is bound to the stored address. Probing another address
+    # must never carry it there; that address gets only a key typed for it.
+    key = str(payload.get("apiKey", "")).strip()
+    if not key and _same_origin(base_url, saved["baseUrl"]):
+        key = saved["apiKey"]
     request = urllib.request.Request(f"{base_url}/models", headers={"Accept": "application/json"})
     if key:
         request.add_header("Authorization", f"Bearer {key}")
@@ -656,23 +655,13 @@ def analysis_status(item_key: str) -> dict[str, Any]:
     figures = saved.get("figures") or {}
     figure_count = sum(bool(value) for value in figures.values()) if isinstance(figures, dict) else 0
     return {
-        "summary": bool(saved.get("summary")) or deep_reading.has_reading(DEEP_READING_DIR, item_key),
-        "terms": bool(saved.get("terms")),
+        # "Read" means the paper has a route or lessons; figures are counted separately.
+        "summary": bool(saved.get("summary")) or deep_reading.has_reading(DEEP_READING_DIR, item_key) or reading_route.has_route(ROUTE_DIR, item_key),
+        "route": reading_route.has_route(ROUTE_DIR, item_key),
+        "terms": bool(saved.get("terms")) or deep_reading.has_reading(TERM_READING_DIR, item_key),
         "figures": figure_count > 0,
         "figureCount": figure_count,
     }
-
-
-def save_analysis(item_key: str, kind: str, result: dict[str, Any]) -> dict[str, Any]:
-    existing = load_analysis(item_key)
-    existing[kind] = result.get(kind)
-    existing["itemKey"] = item_key
-    existing["title"] = result.get("title", existing.get("title", ""))
-    existing["model"] = result.get("model", existing.get("model"))
-    existing["updatedAt"] = __import__("datetime").datetime.now().astimezone().isoformat(timespec="seconds")
-    ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
-    analysis_path(item_key).write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
-    return existing
 
 
 def save_figure(item_key: str, figure_key: str, result: dict[str, Any]) -> dict[str, Any]:
@@ -713,55 +702,6 @@ def save_figure_draft(item_key: str, figure_key: str, draft: dict[str, Any]) -> 
     temporary.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding='utf-8')
     temporary.replace(path)
     return existing
-
-
-def generate_summary(key: str) -> dict[str, Any]:
-    config = model_config()
-    if not config["configured"]:
-        raise RuntimeError("尚未配置模型。请设置 LITERATURE_REVIEWER_API_KEY，或使用兼容 OpenAI API 的本地模型。")
-    item, context = STORE.analysis_context(key)  # type: ignore[union-attr]
-    prompt = (
-        "你是科研文献助理。请只根据提供的论文信息，输出严格 JSON，不要 Markdown，不要额外解释。\n"
-        "JSON 必须包含四个字符串字段：research_question（研究问题）、methods（方法与数据）、"
-        "findings（主要发现）、limitations（局限性与需要核对之处）。\n"
-        "每个字段用简洁的中文段落回答；如果原文没有足够证据，明确写‘原文未说明’，不要猜测。\n"
-        "回答中涉及的关键判断尽量保留页码标记，例如‘（第 2 页）’。\n\n论文信息：\n" + context
-    )
-    prompt += translation.prompt_rules(context)
-    body = json.dumps(
-        {
-            "model": config["model"],
-            "temperature": 0.2,
-            "messages": [
-                {"role": "system", "content": "你输出的是供科研人员核对的结构化文献摘要。"},
-                {"role": "user", "content": prompt},
-            ],
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
-    request = urllib.request.Request(
-        f"{config['baseUrl']}/chat/completions",
-        data=body,
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {config['apiKey']}"},
-        method="POST",
-    )
-    try:
-        with request_jobs.urlopen(request, timeout=120, fallback=urllib.request.urlopen) as response:
-            payload = json.loads(request_jobs.read(response).decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:500]
-        raise RuntimeError(f"模型请求失败（HTTP {exc.code}）：{detail}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"无法连接模型服务：{exc.reason}") from exc
-    content = payload.get("choices", [{}])[0].get("message", {}).get("content", "")
-    content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip(), flags=re.IGNORECASE)
-    try:
-        result = json.loads(content)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("模型返回的内容不是有效 JSON，请更换模型或重试。") from exc
-    for field in ("research_question", "methods", "findings", "limitations"):
-        result.setdefault(field, "原文未说明")
-    return {"itemKey": item["key"], "title": item["title"], "summary": result, "model": config["model"]}
 
 
 def card_model_request(messages: list[dict[str, str]]) -> tuple[str, dict[str, Any]]:
@@ -821,210 +761,40 @@ def summarize_card(card_id: str) -> dict[str, Any]:
     return {"card": saved, "summary": answer, **meta}
 
 
-def deep_reading_state(key: str) -> dict[str, Any]:
-    saved = deep_reading.load(DEEP_READING_DIR, key)
-    response = {"chapters": [{"id": k, "title": v["title"]} for k, v in deep_reading.CHAPTERS.items()],
-                "versions": saved["versions"], "source": None, "reading": None}
-    try:
-        _, corpus = STORE.deep_corpus(key)  # type: ignore[union-attr]
-        _, coverage = deep_reading.select_context(corpus, "overview")
-        response.update({"source": coverage, "reading": deep_reading.current_reading(DEEP_READING_DIR, key, corpus)})
-    except (ValueError, OSError) as exc:
-        response["sourceError"] = str(exc)
-    return response
+def reading_workspace() -> lessons.Workspace:
+    return lessons.Workspace(store=STORE, routes=ROUTE_DIR, lessons=DEEP_READING_DIR, terms=TERM_READING_DIR,
+                             model_config=model_config, analysis=load_analysis)
+
+
+def route_state(key: str) -> dict[str, Any]:
+    return lessons.route_state(reading_workspace(), key)
+
+
+def generate_route(key: str, force: bool = False, repair_only: bool = False) -> dict[str, Any]:
+    return lessons.generate_route(reading_workspace(), key, force, repair_only)
+
+
+def generate_lesson(key: str, section: str, force: bool = False, repair_only: bool = False, term: str | None = None) -> dict[str, Any]:
+    return lessons.generate_lesson(reading_workspace(), key, section, force, repair_only, term)
 
 
 def generate_deep_chapter(key: str, section: str, force: bool = False, repair_only: bool = False) -> dict[str, Any]:
-    if section not in deep_reading.CHAPTERS:
-        raise ValueError("未知的解读章节")
+    if not isinstance(section, str) or not section:
+        raise ValueError("未知的讲解章节")
     return generate_lesson(key, section, force, repair_only)
 
 
 def term_reading_state(key: str, focus: str = "") -> dict[str, Any]:
-    saved = deep_reading.load(TERM_READING_DIR, key)
-    item = STORE.item(key)  # type: ignore[union-attr]
-    if not item:
-        raise FileNotFoundError("条目不存在")
-    terms = [t.get('term') for t in (load_analysis(key).get('terms') or []) if isinstance(t, dict) and isinstance(t.get('term'), str)]
-    for version in saved['versions']:
-        for group in ('sections', 'drafts'):
-            terms.extend(v.get('term') for v in version.get(group, {}).values() if isinstance(v, dict) and v.get('term'))
-    if focus:
-        terms.insert(0, term_reading.validate(focus))
-    seen, chapters = set(), []
-    for term in terms:
-        term = term_reading.validate(term)
-        identifier = term_reading.term_id(term)
-        if identifier not in seen:
-            seen.add(identifier)
-            chapters.append({'id': identifier, 'title': term, 'term': term})
-    response = {'chapters': chapters, 'versions': saved['versions'], 'source': None, 'sources': {}, 'reading': None}
-    try:
-        _, original = STORE.deep_corpus(key)  # type: ignore[union-attr]
-        corpus = term_reading.versioned_corpus(original)
-        for chapter in chapters:
-            _, coverage = term_reading.select_context(corpus, chapter['term'])
-            response['sources'][chapter['id']] = coverage
-        if chapters:
-            response['source'] = response['sources'][chapters[0]['id']]
-        response['reading'] = deep_reading.current_reading(TERM_READING_DIR, key, corpus)
-    except (ValueError, OSError) as exc:
-        response['sourceError'] = str(exc)
-    return response
+    return lessons.term_state(reading_workspace(), key, focus)
 
 
 def generate_term_lesson(key: str, term: str, force: bool = False, repair_only: bool = False) -> dict[str, Any]:
-    term = term_reading.validate(term)
-    return generate_lesson(key, term_reading.term_id(term), force, repair_only, term)
+    return generate_lesson(key, term_reading.term_id(term), force, repair_only, term_reading.validate(term))
 
 
-def generate_lesson(key: str, section: str, force: bool = False, repair_only: bool = False, term: str | None = None) -> dict[str, Any]:
-    request_jobs.check()
-    directory = TERM_READING_DIR if term else DEEP_READING_DIR
-    # Serialize requests so double-clicks, reopened windows and multiple tabs
-    # cannot accidentally pay for the same chapter twice.
-    with deep_reading.LOCK:
-        request_jobs.check()
-        item, corpus = STORE.deep_corpus(key)  # type: ignore[union-attr]
-        if term:
-            corpus = term_reading.versioned_corpus(corpus)
-        current = deep_reading.current_reading(directory, key, corpus)
-        draft = current.get("drafts", {}).get(section)
-        if draft and not force:
-            # Retry formatting locally after software upgrades, never by
-            # issuing another paid model request.
-            return finish_deep_attempt(key, corpus, section, draft, cached=True, term=term)
-        cached = current["sections"].get(section)
-        if cached and not force:
-            return {"reading": current, "section": section, "cached": True}
-        if repair_only:
-            return {"reading": current, "section": section, "cached": True, "noDraft": True}
-        config = model_config()
-        if not config["configured"]:
-            raise ValueError("请先在右上角的模型设置中填写 API 地址、模型名称和 Key。")
-        chunks, coverage = term_reading.select_context(corpus, term) if term else deep_reading.select_context(corpus, section)
-        generation_options = generation.request_options(config)
-        generation_profile = generation.profile(config)
-        body = json.dumps({"model": config["model"], **generation_options, "messages": [
-            {"role": "system", "content": "基于原文证据进行详细中文科研教学，输出可核对的 JSON 章节。"},
-            {"role": "user", "content": term_reading.prompt(item, term, chunks, coverage) if term else deep_reading.prompt(item, section, chunks, coverage)},
-        ]}, ensure_ascii=False).encode("utf-8")
-        request = urllib.request.Request(f"{config['baseUrl']}/chat/completions", data=body,
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {config['apiKey']}"}, method="POST")
-        try:
-            with request_jobs.urlopen(request, timeout=600, fallback=urllib.request.urlopen) as response:
-                raw_response = request_jobs.read(response).decode("utf-8", errors="replace")
-        except urllib.error.HTTPError as exc:
-            # Do not expose upstream bodies that may echo request credentials.
-            raise RuntimeError(f"模型请求失败（HTTP {exc.code}），已有章节保留。请检查模型设置或服务状态。") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            request_jobs.check()
-            raise RuntimeError(f"无法连接模型服务：{getattr(exc, 'reason', str(exc))}。已有章节保留。") from exc
-        request_jobs.check()
-        try:
-            payload = json.loads(raw_response)
-        except ValueError:
-            draft = {"content": raw_response, "finishReason": None, "coverage": coverage,
-                     "model": config["model"], "generatedAt": deep_reading.timestamp(), "responseFormatError": True,
-                     "attemptId": uuid.uuid4().hex, "sourceIds": [c["id"] for c in chunks], "generation": generation_profile, "term": term}
-            deep_reading.save_section(directory, key, corpus, section, draft, draft=True)
-            return finish_deep_attempt(key, corpus, section, draft, term=term)
-        choices = payload.get("choices") if isinstance(payload, dict) else None
-        message = choices[0].get("message", {}) if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
-        content = message.get("content") if isinstance(message, dict) else None
-        finish = choices[0].get("finish_reason") if isinstance(choices, list) and choices and isinstance(choices[0], dict) else None
-        draft = {"content": model_output.visible_text(content), "finishReason": finish, "coverage": coverage,
-                 "model": config["model"], "generatedAt": deep_reading.timestamp(),
-                 "attemptId": uuid.uuid4().hex, "sourceIds": [c["id"] for c in chunks],
-                 "generation": generation_profile, "usage": generation.response_stats(payload, message), "term": term}
-        # Save before attempting parsing: already-paid text must survive format
-        # errors, process interruptions and later parser improvements.
-        deep_reading.save_section(directory, key, corpus, section, draft, draft=True)
-        return finish_deep_attempt(key, corpus, section, draft, term=term)
-
-
-def finish_deep_attempt(key: str, corpus: dict[str, Any], section: str, draft: dict[str, Any], cached: bool = False, term: str | None = None) -> dict[str, Any]:
-    directory = TERM_READING_DIR if term else DEEP_READING_DIR
-    chunks, _ = term_reading.select_context(corpus, term) if term else deep_reading.select_context(corpus, section)
-    # Only source IDs actually sent for this attempt may be cited on repair.
-    sent_ids = draft.get("sourceIds")
-    if isinstance(sent_ids, list):
-        chunks = [c for c in corpus["chunks"] if c["id"] in sent_ids]
-    try:
-        if draft.get("responseFormatError"):
-            raise ValueError("模型服务返回的不是标准接口 JSON，答复已保存。请检查 API 地址与服务状态；无需立即重复生成。")
-        value, repair_notes = model_output.parse_chapter(draft.get("content"), draft.get("finishReason"))
-        chapter = deep_reading.normalize_result(value, 'overview' if term else section, chunks)
-        if term:
-            chapter.update(title=term, term=term)
-    except ValueError as exc:
-        if draft.get("formatError") != str(exc):
-            draft["formatError"] = str(exc)
-            current = deep_reading.save_section(directory, key, corpus, section, draft, draft=True)
-        else:
-            current = deep_reading.current_reading(directory, key, corpus)
-        return {"reading": current, "section": section, "cached": cached, "pending": True}
-    chapter.update({"coverage": draft["coverage"], "model": draft["model"], "generatedAt": draft["generatedAt"],
-                    "generation": draft.get("generation"), "usage": draft.get("usage")})
-    chapter["notices"].extend(repair_notes)
-    current = deep_reading.save_section(directory, key, corpus, section, chapter)
-    return {"reading": current, "section": section, "cached": cached, "pending": False}
-
-
-def generate_terms(key: str) -> dict[str, Any]:
-    config = model_config()
-    if not config["configured"]:
-        raise RuntimeError("尚未配置模型。请先打开右上角的模型设置。")
-    item, context = STORE.analysis_context(key)  # type: ignore[union-attr]
-    prompt = (
-        "你是科研文献助理。请只根据提供的论文信息，输出严格 JSON，不要 Markdown，不要额外解释。\n"
-        "JSON 必须是对象，包含 terms 数组。数组最多 8 项，每项包含 term、explanation、context、page 四个字段。\n"
-        "term 是论文中的专业名词或关键方法；explanation 用面向初学者的中文解释；context 说明它在本文中的具体含义；"
-        "page 填页码数字，没有页码就填 null。不要把普通词汇列为术语，不要凭空补充论文没有支持的定义。\n\n论文信息：\n" + context
-    )
-    prompt += translation.prompt_rules(context)
-    body = json.dumps(
-        {
-            "model": config["model"],
-            "temperature": 0.2,
-            "messages": [
-                {"role": "system", "content": "你输出的是供科研人员核对的术语卡片。"},
-                {"role": "user", "content": prompt},
-            ],
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
-    request = urllib.request.Request(
-        f"{config['baseUrl']}/chat/completions",
-        data=body,
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {config['apiKey']}"},
-        method="POST",
-    )
-    try:
-        with request_jobs.urlopen(request, timeout=120, fallback=urllib.request.urlopen) as response:
-            payload = json.loads(request_jobs.read(response).decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:500]
-        raise RuntimeError(f"模型请求失败（HTTP {exc.code}）：{detail}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"无法连接模型服务：{exc.reason}") from exc
-    content = payload.get("choices", [{}])[0].get("message", {}).get("content", "")
-    content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip(), flags=re.IGNORECASE)
-    try:
-        result = json.loads(content)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("模型返回的内容不是有效 JSON，请更换模型或重试。") from exc
-    terms = result.get("terms", []) if isinstance(result, dict) else []
-    normalized = []
-    for term in terms[:8]:
-        if isinstance(term, dict) and term.get("term"):
-            normalized.append({
-                "term": str(term.get("term")),
-                "explanation": str(term.get("explanation", "原文未说明")),
-                "context": str(term.get("context", "原文未说明")),
-                "page": term.get("page"),
-            })
-    return {"itemKey": item["key"], "title": item["title"], "terms": normalized, "model": config["model"]}
+def memory_network() -> dict[str, Any]:
+    return memory_graph.build(ROUTE_DIR, ANALYSIS_DIR, TERM_READING_DIR, load_analysis,
+                              lambda key: {"title": load_analysis(key).get("title")})
 
 
 def figure_region(value: Any) -> list[int] | None:
@@ -1044,22 +814,31 @@ def figure_cache_key(attachment_key: str, page: int, region: list[int] | None) -
     return key + ":crop:" + ",".join(map(str, region)) if region else key
 
 
-def crop_figure_image(image: bytes, region: list[int] | None) -> bytes:
-    if region is None:
-        return image
-    x, y, width, height = region
-    with Image.open(io.BytesIO(image)) as source:
-        left = math.floor(source.width * x / 1000)
-        top = math.floor(source.height * y / 1000)
-        right = math.ceil(source.width * (x + width) / 1000)
-        bottom = math.ceil(source.height * (y + height) / 1000)
-        stream = io.BytesIO()
-        source.crop((left, top, right, bottom)).save(stream, format="PNG")
-        return stream.getvalue()
+MAX_FIGURE_IMAGE = 8_000_000  # characters of base64: about 6 MB of PNG
+PNG_SIGNATURE = bytes([0x89]) + b"PNG" + bytes([13, 10, 26, 10])
 
 
-def generate_figure(key: str, attachment_key: str, page: int, region: list[int] | None = None) -> dict[str, Any]:
-    """Ask a vision-capable OpenAI-compatible model to interpret one PDF page."""
+def figure_image(value: Any) -> str:
+    """The figure as the browser's PDF.js drew it: base64 PNG, checked before a model sees it.
+
+    Rendering and cropping happen in the reader's browser, so the server needs no
+    rasterizer. Only the signature is inspected; the picture is never decoded here.
+    """
+    if not isinstance(value, str) or not 0 < len(value) <= MAX_FIGURE_IMAGE:
+        raise ValueError("缺少图表图像或图像过大。请在阅读台中重新框选后再解析；已有的解析不受影响。")
+    try:
+        decoded = base64.b64decode(value, validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise ValueError("图表图像格式无效。请在阅读台中重新框选后再解析；已有的解析不受影响。") from exc
+    if not decoded.startswith(PNG_SIGNATURE):
+        raise ValueError("图表图像格式无效。请在阅读台中重新框选后再解析；已有的解析不受影响。")
+    # Re-encode: the picture goes into a data URL, which cannot contain line breaks.
+    return base64.b64encode(decoded).decode("ascii")
+
+
+def generate_figure(key: str, attachment_key: str, page: int, region: list[int] | None = None,
+                    image: str | None = None) -> dict[str, Any]:
+    """Ask a vision-capable OpenAI-compatible model to interpret a page or a region drawn by the browser."""
     config = model_config()
     if not config["configured"]:
         raise RuntimeError("尚未配置模型。请先打开右上角的模型设置。")
@@ -1067,8 +846,7 @@ def generate_figure(key: str, attachment_key: str, page: int, region: list[int] 
     if not item:
         raise FileNotFoundError("条目不存在")
     page_info = STORE.pdf_page(attachment_key, page)  # type: ignore[union-attr]
-    image = STORE.pdf_page_image(attachment_key, page_info["page"])  # type: ignore[union-attr]
-    image_data = base64.b64encode(crop_figure_image(image, region)).decode("ascii")
+    image_data = figure_image(image)
     prompt = figure_reading.prompt(item, page_info, region)
     body = json.dumps(
         {
@@ -1132,9 +910,10 @@ def finish_figure_attempt(key: str, figure_key: str, draft: dict[str, Any]) -> d
 
 
 def figure_lesson(key: str, attachment_key: str, page: int, region: list[int] | None,
-                  force: bool = False, repair_only: bool = False) -> dict[str, Any]:
+                  force: bool = False, repair_only: bool = False, image: str | None = None) -> dict[str, Any]:
     # Check and save under one lock so repeated requests cannot both bill the model.
-    with figure_reading.LOCK:
+    # The lock is per paper: other papers' figures no longer wait for this model call.
+    with deep_reading.keyed_lock(f"figure:{key}"):
         request_jobs.check()
         page = STORE.pdf_page(attachment_key, page)['page']  # type: ignore[union-attr]
         figure_key = figure_cache_key(attachment_key, page, region)
@@ -1150,14 +929,12 @@ def figure_lesson(key: str, attachment_key: str, page: int, region: list[int] | 
                 return finish_figure_attempt(key, figure_key, draft)
             if figure:
                 return {**saved, 'figure':figure, 'figureKey':figure_key, 'cached':True}
-        result = generate_figure(key, attachment_key, page, region)
+        # Only a new reading needs the picture; it is checked before a model request is built.
+        result = generate_figure(key, attachment_key, page, region, figure_image(image))
         request_jobs.check()
         # Persist already-paid text before any parsing or semantic normalization.
         save_figure_draft(key, figure_key, result['figureDraft'])
         return {**finish_figure_attempt(key, figure_key, result['figureDraft']), 'cached':False}
-
-
-PRIORITY_LOCK = threading.Lock()
 
 
 def generate_priority(item: dict[str, Any], analysis: dict[str, Any], research: dict[str, Any]) -> dict[str, Any]:
@@ -1215,7 +992,16 @@ except Exception as exc:  # report a useful JSON error in the browser
 
 
 class Handler(BaseHTTPRequestHandler):
+    body: bytes | None = None  # the request body once it has been read; see read_body
     server_version = "LiteratureReviewer/0.1"
+
+    def parse_request(self) -> bool:
+        # One gate for every method: update routes used to be the only ones
+        # checking where a request came from.
+        if not super().parse_request():
+            return False
+        reason = request_guard.refusal(self.command, self.headers, self.server.server_port)
+        return not reason or request_guard.reject(self, reason)
 
     def log_message(self, format: str, *args: Any) -> None:
         sys.stdout.write("[web] " + (format % args) + "\n")
@@ -1273,16 +1059,6 @@ class Handler(BaseHTTPRequestHandler):
                 if not item:
                     raise FileNotFoundError('文献不存在')
                 self.send_json(discovery.with_library(discovery.cached(item), STORE._all_items()))
-                return
-            if path == "/api/note-templates":
-                self.send_json({"templates": notes.TEMPLATES})
-                return
-            if path == "/api/notes":
-                self.send_json(notes.listing(NOTES_DIR, params.get("q", [""])[0][:500], params.get("itemKey", [""])[0]))
-                return
-            note_match = re.fullmatch(r"/api/notes/([a-f0-9]{32})", path)
-            if note_match:
-                self.send_json(notes.load(NOTES_DIR, note_match[1]))
                 return
             if path == "/api/cards":
                 self.send_json(cards.listing(CARDS_DIR))
@@ -1345,13 +1121,18 @@ class Handler(BaseHTTPRequestHandler):
                 return
             match = re.fullmatch(r"/api/items/([A-Z0-9]+)/analysis", path)
             if match:
-                self.send_json({**load_analysis(match.group(1)), "deepReadingAvailable": deep_reading.has_reading(DEEP_READING_DIR, match.group(1))})
+                key = match.group(1)
+                self.send_json({**load_analysis(key), "routeAvailable": reading_route.has_route(ROUTE_DIR, key),
+                                "lessonsAvailable": deep_reading.has_reading(DEEP_READING_DIR, key)})
                 return
-            match = re.fullmatch(r"/api/items/([A-Z0-9]+)/deep-reading", path)
+            if path == "/api/memory":
+                self.send_json(memory_network())
+                return
+            match = re.fullmatch(r"/api/items/([A-Z0-9]+)/route", path)
             if match:
                 if STORE is None:
                     raise RuntimeError(STARTUP_ERROR)
-                self.send_json(deep_reading_state(match.group(1)))
+                self.send_json(route_state(match.group(1)))
                 return
             match = re.fullmatch(r"/api/items/([A-Z0-9]+)/term-reading", path)
             if match:
@@ -1377,20 +1158,6 @@ class Handler(BaseHTTPRequestHandler):
                     raise RuntimeError(STARTUP_ERROR)
                 page = int(params.get("page", ["1"])[0])
                 self.send_json(STORE.pdf_page(match.group(1), page))
-                return
-            match = re.fullmatch(r"/api/attachments/([A-Z0-9]+)/page-image", path)
-            if match:
-                if STORE is None:
-                    raise RuntimeError(STARTUP_ERROR)
-                page = int(params.get("page", ["1"])[0])
-                page_info = STORE.pdf_page(match.group(1), page)
-                body = STORE.pdf_page_image(match.group(1), page_info["page"])
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "private, max-age=3600")
-                self.end_headers()
-                self.wfile.write(body)
                 return
             match = re.fullmatch(r"/api/attachments/([A-Z0-9]+)/file", path)
             if match:
@@ -1430,7 +1197,34 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, sqlite3.Error, RuntimeError) as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
+    def read_body(self) -> bytes:
+        """The request body, read once and remembered: a refusal must not wait for bytes already consumed."""
+        if self.body is None:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            self.body = self.rfile.read(length) if length > 0 else b""
+        return self.body
+
+    def drain(self, limit: int) -> None:
+        """Discard a request body nobody has read, within a limit and a short time."""
+        if self.body is not None:
+            return
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        self.body = b""
+        # A stalled sender must not hold this thread: give up after five seconds.
+        previous = self.connection.gettimeout()
+        self.connection.settimeout(5)
+        try:
+            while length > 0 and limit > 0:
+                piece = self.rfile.read(min(length, 65536, limit))
+                if not piece:
+                    break
+                length -= len(piece)
+                limit -= len(piece)
+        finally:
+            self.connection.settimeout(previous)
+
     def do_POST(self) -> None:  # noqa: N802
+        self.body = None
         try:
             update_path = urlparse(self.path).path
             if update_path in ('/api/update/check', '/api/update/start'):
@@ -1441,11 +1235,10 @@ class Handler(BaseHTTPRequestHandler):
                 if (host not in (f'127.0.0.1:{self.server.server_port}', f'localhost:{self.server.server_port}')
                     or origin not in (None, 'http://' + host)
                     or not secrets.compare_digest(self.headers.get('X-Update-Token', ''), UPDATES.token)):
-                    self.send_json({'error': '更新请求来源无效，请刷新本电脑页面后重试。'}, HTTPStatus.FORBIDDEN)
-                    return
+                    return request_guard.reject(self, '更新请求来源无效，请刷新本电脑页面后重试。')
                 length = int(self.headers.get('Content-Length', '0'))
                 if not 0 < length <= 1000: raise ValueError('更新请求格式无效')
-                payload = json.loads(self.rfile.read(length))
+                payload = json.loads(self.read_body())
                 if not isinstance(payload, dict): raise ValueError('更新请求格式无效')
                 self.send_json(UPDATES.check(payload.get('force') is True) if update_path.endswith('/check')
                                else UPDATES.start(payload.get('version')), HTTPStatus.ACCEPTED)
@@ -1458,15 +1251,15 @@ class Handler(BaseHTTPRequestHandler):
                 with request_jobs.scope(self.headers.get('X-Generation-ID')):
                     self.handle_post()
         except updater.Busy as exc:
-            self.send_json({'error': str(exc)}, HTTPStatus.CONFLICT)
+            request_guard.reject(self, str(exc), HTTPStatus.CONFLICT)
         except request_jobs.Cancelled:
             self.send_json({'cancelled':True})
         except RuntimeError as exc:
-            self.send_json({'error': str(exc)}, HTTPStatus.FAILED_DEPENDENCY)
+            request_guard.reject(self, str(exc), HTTPStatus.FAILED_DEPENDENCY)
         except OSError:
-            self.send_json({'error': '无法写入更新目录，请检查安装目录权限和剩余空间。'}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            request_guard.reject(self, '无法写入更新目录，请检查安装目录权限和剩余空间。', HTTPStatus.INTERNAL_SERVER_ERROR)
         except ValueError as exc:
-            self.send_json({'error':str(exc)}, HTTPStatus.BAD_REQUEST)
+            request_guard.reject(self, str(exc), HTTPStatus.BAD_REQUEST)
 
     def handle_post(self) -> None:
         parsed = urlparse(self.path)
@@ -1478,7 +1271,7 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers.get('Content-Length', '0'))
                 if not 0 < length <= 10000:
                     raise ValueError('检索请求为空或过长')
-                payload = json.loads(self.rfile.read(length).decode('utf-8'))
+                payload = json.loads(self.read_body().decode('utf-8'))
                 if not isinstance(payload, dict):
                     raise ValueError('无效的检索请求')
                 if path == '/api/discovery/settings':
@@ -1509,38 +1302,6 @@ class Handler(BaseHTTPRequestHandler):
             except (RuntimeError, OSError) as exc:
                 self.send_json({'error': str(exc)}, HTTPStatus.FAILED_DEPENDENCY)
             return
-        note_match = re.fullmatch(r"/api/notes/([a-f0-9]{32})", path)
-        note_delete = re.fullmatch(r"/api/notes/([a-f0-9]{32})/delete", path)
-        if path == "/api/notes" or note_match or note_delete:
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= 1_500_000:
-                    raise ValueError("笔记请求为空或过长")
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
-                if not isinstance(payload, dict):
-                    raise ValueError("请提供笔记内容")
-                if note_delete:
-                    self.send_json(notes.delete(NOTES_DIR, note_delete[1], payload))
-                elif note_match:
-                    self.send_json(notes.update(NOTES_DIR, note_match[1], payload))
-                else:
-                    paper = None
-                    if payload.get("itemKey"):
-                        if STORE is None:
-                            raise RuntimeError(STARTUP_ERROR)
-                        paper = STORE.item(str(payload["itemKey"]))
-                        if not paper:
-                            raise FileNotFoundError("关联文献不存在")
-                    self.send_json(notes.create(NOTES_DIR, payload, paper), HTTPStatus.CREATED)
-            except notes.Conflict as exc:
-                self.send_json({"error": str(exc), "conflict": True}, HTTPStatus.CONFLICT)
-            except FileNotFoundError as exc:
-                self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
-            except (ValueError, TypeError, UnicodeError) as exc:
-                self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
-            except (RuntimeError, OSError) as exc:
-                self.send_json({"error": str(exc)}, HTTPStatus.FAILED_DEPENDENCY)
-            return
         card_match = re.fullmatch(r"/api/cards/([a-f0-9]{32})", path)
         card_delete = re.fullmatch(r"/api/cards/([a-f0-9]{32})/delete", path)
         if path == "/api/cards" or card_match or card_delete:
@@ -1548,7 +1309,7 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 1_500_000:
                     raise ValueError("卡片请求为空或过长")
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                payload = json.loads(self.read_body().decode("utf-8"))
                 if card_delete:
                     self.send_json(cards.delete(CARDS_DIR, card_delete[1]))
                 else:
@@ -1584,7 +1345,7 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 50000:
                     raise ValueError("请求内容为空或过长。")
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                payload = json.loads(self.read_body().decode("utf-8"))
                 if path == "/api/terminology":
                     self.send_json(translation.save_term(payload))
                 else:
@@ -1626,7 +1387,7 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 4096:
                     raise ValueError('方向建议请求大小无效')
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                payload = json.loads(self.read_body().decode("utf-8"))
                 papers = research_suggestions.selected_papers(STORE, payload)
                 self.send_json(research_suggestions.suggest(papers, model_config()))
             except request_jobs.Cancelled:
@@ -1641,7 +1402,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/research":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                payload = json.loads(self.read_body().decode("utf-8")) if length else {}
                 self.send_json(reading_priority.save_profile(payload))
             except (ValueError, TypeError) as exc:
                 self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
@@ -1652,8 +1413,8 @@ class Handler(BaseHTTPRequestHandler):
                 if STORE is None:
                     raise RuntimeError(STARTUP_ERROR)
                 length = int(self.headers.get("Content-Length", "0"))
-                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
-                with PRIORITY_LOCK:
+                payload = json.loads(self.read_body().decode("utf-8")) if length else {}
+                with deep_reading.keyed_lock(f"priority:{priority_match[1]}"):
                     if not isinstance(payload, dict):
                         raise ValueError("评估请求必须是 JSON 对象")
                     item = STORE.item(priority_match[1])
@@ -1693,7 +1454,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/model/test":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                payload = json.loads(self.read_body().decode("utf-8")) if length else {}
                 self.send_json(test_model_connection(payload))
             except (ValueError, json.JSONDecodeError) as exc:
                 self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
@@ -1701,57 +1462,55 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/model":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                payload = json.loads(self.read_body().decode("utf-8")) if length else {}
                 self.send_json(save_model_config(payload))
             except (ValueError, json.JSONDecodeError) as exc:
                 self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
-        match = re.fullmatch(r"/api/items/([A-Z0-9]+)/(summary|terms|figure|deep-reading|term-reading)", path)
+        match = re.fullmatch(r"/api/items/([A-Z0-9]+)/(route|figure|deep-reading|term-reading)", path)
         if not match:
-            self.send_error(HTTPStatus.NOT_FOUND)
+            request_guard.reject(self, "接口不存在", HTTPStatus.NOT_FOUND)
             return
         try:
             if STORE is None:
                 raise RuntimeError(STARTUP_ERROR)
             if getattr(STORE, "demo", False) is True:
-                raise RuntimeError("示例模式只用于体验界面，不调用模型；请连接自己的 Zotero 后再生成解读。")
+                raise RuntimeError("示例模式只用于体验界面，不调用模型；请连接自己的 Zotero 后再生成讲解。")
+            # The largest request is a figure: its PNG as base64 plus a few options.
             length = int(self.headers.get("Content-Length", "0"))
-            payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+            if not 0 < length <= MAX_FIGURE_IMAGE + 20_000:
+                raise ValueError("生成请求为空或过大，请刷新页面后重试。")
+            payload = json.loads(self.read_body().decode("utf-8"))
+            if not isinstance(payload, dict) or any(not isinstance(payload.get(option, False), bool) for option in ('force', 'repairOnly')):
+                raise ValueError('请提供正确的生成选项')
             kind = match.group(2)
+            if kind == 'route':
+                self.send_json(generate_route(match.group(1), payload.get('force', False), payload.get('repairOnly', False)))
+                return
             if kind == 'term-reading':
-                if not isinstance(payload, dict) or not isinstance(payload.get('force', False), bool) or not isinstance(payload.get('repairOnly', False), bool):
-                    raise ValueError('请提供术语与正确的生成选项。')
-                self.send_json(generate_term_lesson(match.group(1), payload.get('term'), payload.get('force', False), payload.get('repairOnly', False)))
+                term = payload.get('term')
+                if not isinstance(term, str):
+                    raise ValueError('请提供要讲解的术语。')
+                self.send_json(generate_term_lesson(match.group(1), term, payload.get('force', False), payload.get('repairOnly', False)))
                 return
             if kind == "deep-reading":
-                if not isinstance(payload, dict) or not isinstance(payload.get("section"), str) or not isinstance(payload.get("force", False), bool) or not isinstance(payload.get("repairOnly", False), bool):
-                    raise ValueError("请提供正确的解读章节与重新生成选项")
-                self.send_json(generate_deep_chapter(match.group(1), payload["section"], payload.get("force", False), payload.get("repairOnly", False)))
+                section = payload.get("section")
+                if not isinstance(section, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,40}", section):
+                    raise ValueError("请提供正确的讲解章节与生成选项")
+                self.send_json(generate_deep_chapter(match.group(1), section, payload.get("force", False), payload.get("repairOnly", False)))
                 return
-            cached = load_analysis(match.group(1))
-            if kind == "figure":
-                if not isinstance(payload, dict) or any(not isinstance(payload.get(option, False), bool) for option in ('force','repairOnly')):
-                    raise ValueError('请提供正确的图表生成选项')
-                attachment_key = str(payload.get("attachmentKey", "")).strip()
-                region = figure_region(payload.get("region"))
-                page = int(payload.get("page", 1))
-                if not re.fullmatch(r"[A-Z0-9]+", attachment_key):
-                    raise ValueError("请先选择一个 PDF 附件")
-                if page < 1:
-                    raise ValueError("页码必须是正整数")
-                item = STORE.item(match.group(1))
-                if not item or not any(a["key"] == attachment_key for a in item["attachments"]):
-                    raise ValueError("该附件不属于当前文献")
-                self.send_json(figure_lesson(match.group(1), attachment_key, page, region,
-                                            payload.get('force', False), payload.get('repairOnly', False)))
-                return
-            if not payload.get("force") and cached.get(kind):
-                self.send_json({**cached, "cached": True})
-                return
-            result = generate_summary(match.group(1)) if kind == "summary" else generate_terms(match.group(1))
-            request_jobs.check()
-            saved = save_analysis(match.group(1), kind, result)
-            self.send_json({**saved, "cached": False})
+            attachment_key = str(payload.get("attachmentKey", "")).strip()
+            region = figure_region(payload.get("region"))
+            page = int(payload.get("page", 1))
+            if not re.fullmatch(r"[A-Z0-9]+", attachment_key):
+                raise ValueError("请先选择一个 PDF 附件")
+            if page < 1:
+                raise ValueError("页码必须是正整数")
+            item = STORE.item(match.group(1))
+            if not item or not any(a["key"] == attachment_key for a in item["attachments"]):
+                raise ValueError("该附件不属于当前文献")
+            self.send_json(figure_lesson(match.group(1), attachment_key, page, region,
+                                        payload.get('force', False), payload.get('repairOnly', False), payload.get('image')))
         except FileNotFoundError as exc:
             self.send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
         except ValueError as exc:

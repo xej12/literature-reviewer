@@ -1,6 +1,7 @@
 """Cancellation integration with a local fake provider; no paid requests."""
 from concurrent.futures import ThreadPoolExecutor
 import importlib.util
+import base64
 import io
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,8 +13,6 @@ import unittest
 import urllib.request
 import uuid
 from unittest.mock import Mock, patch
-
-from PIL import Image
 
 spec = importlib.util.spec_from_file_location('reviewer_cancel', Path(__file__).resolve().parents[1] / 'scripts/server.py')
 server = importlib.util.module_from_spec(spec)
@@ -95,8 +94,7 @@ class CancellationTests(unittest.TestCase):
         store = Mock()
         store.item.return_value = {'key':'TEST','title':'Paper','attachments':[{'key':'PDF'}]}
         store.pdf_page.return_value = {'page':2,'pageCount':4}
-        image = io.BytesIO(); Image.new('RGB',(30,30),'white').save(image,format='PNG')
-        store.pdf_page_image.return_value = image.getvalue()
+        image = base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'fixture-pixels').decode('ascii')
         config = {'configured':True,'baseUrl':f'http://127.0.0.1:{provider.server_port}', 'model':'mock-only','apiKey':'fake'}
         identifier = uuid.uuid4().hex
         endpoint = f'http://127.0.0.1:{app.server_port}'
@@ -108,7 +106,7 @@ class CancellationTests(unittest.TestCase):
 
                 def generate():
                     request = urllib.request.Request(endpoint+'/api/items/TEST/figure',
-                        data=json.dumps({'attachmentKey':'PDF','page':2,'force':True}).encode(),
+                        data=json.dumps({'attachmentKey':'PDF','page':2,'force':True,'image':image}).encode(),
                         headers={'Content-Type':'application/json','X-Generation-ID':identifier})
                     with urllib.request.urlopen(request,timeout=5) as reply:
                         return json.load(reply)
@@ -125,6 +123,8 @@ class CancellationTests(unittest.TestCase):
                 self.assertEqual(saved['figures']['PDF:2'],old)
                 self.assertFalse(saved.get('figureDrafts'))
                 self.assertEqual(len(received),1)
+                sent = received[0]['messages'][1]['content']
+                self.assertEqual(sent[1]['image_url']['url'],'data:image/png;base64,'+image)
         finally:
             for http in (app,provider):
                 http.shutdown(); http.server_close()
@@ -132,7 +132,7 @@ class CancellationTests(unittest.TestCase):
     def test_cancel_while_waiting_for_lock_prevents_later_generation(self):
         identifier = uuid.uuid4().hex
         waiting = threading.Event()
-        with server.figure_reading.LOCK:
+        with server.deep_reading.keyed_lock("figure:TEST"):
             def generate():
                 with jobs.scope(identifier):
                     waiting.set()
