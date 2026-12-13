@@ -182,6 +182,7 @@ class ZoteroStore:
         self.db_path = self.data_dir / "zotero.sqlite"
         self.version = detect_zotero_version()
         self._pdf_cache: dict[str, dict[str, Any]] = {}
+        self._corpus_cache: dict[str, tuple] = {}
 
     def connect(self):
         # Zotero normally holds an exclusive lock even after startup. SQLite
@@ -428,8 +429,20 @@ class ZoteroStore:
         if not pdf:
             raise ValueError("深度解读需要本地 PDF 正文。请先在 Zotero 中为这篇文献添加 PDF；旧版解读仍可查看。")
         self.pdf_page(pdf["key"], 1)
-        pages = self._pdf_cache[pdf["key"]]["pages"]
-        return item, deep_reading.build_corpus(item, pdf["key"], pages, self._pdf_cache[pdf["key"]].get("sourceHash"))
+        cached_pdf = self._pdf_cache[pdf["key"]]
+        pages = cached_pdf["pages"]
+        # Sidecar: while the attachment is byte-identical, reuse the chunked corpus
+        # instead of re-splitting it on every free open.
+        sig = (cached_pdf.get("mtime"), cached_pdf.get("size"), cached_pdf.get("sourceHash"))
+        corpus_cache = getattr(self, "_corpus_cache", None)
+        if corpus_cache is None:
+            corpus_cache = self._corpus_cache = {}
+        hit = corpus_cache.get(pdf["key"])
+        if hit and hit[0] == sig:
+            return item, hit[1]
+        corpus = deep_reading.build_corpus(item, pdf["key"], pages, cached_pdf.get("sourceHash"))
+        corpus_cache[pdf["key"]] = (sig, corpus)
+        return item, corpus
 
 
 class DemoStore(ZoteroStore):
