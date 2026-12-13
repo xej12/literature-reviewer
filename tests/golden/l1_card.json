@@ -1,0 +1,196 @@
+{
+ "completeness": "full",
+ "concepts": [
+  {
+   "aliases": [
+    "WFS"
+   ],
+   "gloss": "测量残余波前。",
+   "id": "c1",
+   "kind": "method",
+   "lessonId": "term-c5610ae5229ecccb1b02f911",
+   "pages": [
+    18
+   ],
+   "role": "提供误差信号。",
+   "sources": [
+    {
+     "id": "P0018C001",
+     "page": 18,
+     "text": "Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual."
+    }
+   ],
+   "term": "wavefront sensor",
+   "unverified": false,
+   "zh": "波前传感器"
+  },
+  {
+   "aliases": [
+    "coronagraphs"
+   ],
+   "gloss": "抑制轴上恒星光。",
+   "id": "c2",
+   "kind": "core",
+   "lessonId": "term-684612eaa58c1aec8833bd86",
+   "pages": [
+    18
+   ],
+   "role": "形成暗区。",
+   "sources": [
+    {
+     "id": "P0018C001",
+     "page": 18,
+     "text": "Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual."
+    }
+   ],
+   "term": "coronagraph",
+   "unverified": false,
+   "zh": "日冕仪"
+  },
+  {
+   "aliases": [],
+   "gloss": "高对比度区域。",
+   "id": "c3",
+   "kind": "result",
+   "lessonId": "term-6513ff5351d3653e8314b509",
+   "pages": [],
+   "role": "方法的产出。",
+   "sources": [],
+   "term": "dark hole",
+   "unverified": true,
+   "zh": "暗区"
+  },
+  {
+   "aliases": [],
+   "gloss": "",
+   "id": "c4",
+   "kind": "method",
+   "lessonId": "term-4c48d5c268b1fdab39f67c64",
+   "pages": [
+    18
+   ],
+   "role": "",
+   "sources": [
+    {
+     "id": "P0018C001",
+     "page": 18,
+     "text": "Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual. Page 18. The optical method measures the field and controls the residual."
+    }
+   ],
+   "term": "control loop",
+   "unverified": false,
+   "zh": "控制回路"
+  }
+ ],
+ "document": {
+  "findings": {
+   "basis": "paper",
+   "origin": "route",
+   "pages": [
+    3
+   ],
+   "partial": false,
+   "sourceIds": [
+    "P0003C001"
+   ],
+   "text": "主要结论。"
+  },
+  "limitations": {
+   "basis": "paper",
+   "origin": "route",
+   "pages": [
+    4
+   ],
+   "partial": false,
+   "sourceIds": [
+    "P0004C001"
+   ],
+   "text": "适用条件。"
+  },
+  "methods": {
+   "basis": "paper",
+   "origin": "route",
+   "pages": [
+    2
+   ],
+   "partial": false,
+   "sourceIds": [
+    "P0002C001"
+   ],
+   "text": "关键方法。"
+  },
+  "question": {
+   "basis": "paper",
+   "origin": "route",
+   "pages": [
+    1
+   ],
+   "partial": false,
+   "sourceIds": [
+    "P0001C001"
+   ],
+   "text": "核心问题。"
+  }
+ },
+ "inputFingerprints": {
+  "deepReading": false,
+  "glossary": "<version>",
+  "route": "",
+  "summary": null
+ },
+ "links": [
+  {
+   "fact": "传感器给出日冕仪校正所需的误差信号。",
+   "source": "c1",
+   "target": "c2",
+   "type": "supports"
+  },
+  {
+   "fact": "压低恒星光后得到暗区。",
+   "source": "c2",
+   "target": "c3",
+   "type": "leads-to"
+  }
+ ],
+ "paper": "GOLD",
+ "prerequisites": "Fourier optics and feedback control",
+ "sections": [
+  {
+   "concepts": [
+    "c1",
+    "c2",
+    "c3"
+   ],
+   "goal": "回路怎样测出残余误差并把它压下去？",
+   "id": "s-089df962f5",
+   "intro": "",
+   "lessonAvailable": false,
+   "pages": [
+    18
+   ],
+   "title": "测量与校正回路"
+  },
+  {
+   "concepts": [
+    "c2",
+    "c4"
+   ],
+   "goal": "哪一项测量支持了对比度的结论？",
+   "id": "s-e03c2a920d",
+   "intro": "",
+   "lessonAvailable": false,
+   "pages": [
+    1
+   ],
+   "title": "暗区是怎么得到的"
+  }
+ ],
+ "sources": {
+  "deepReading": false,
+  "route": true,
+  "summary": false
+ },
+ "thesis": "Residual wavefront error limits contrast; the control loop predicts and cancels it.",
+ "title": "Golden paper",
+ "type": "方法与仪器"
+}

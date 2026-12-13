@@ -37,6 +37,8 @@ vendor/poppler/.install-*/
 data/routes/
 
 # Local measurement artifacts and planning notes: contain library keys, titles
-# and token spend, so they stay on this machine like data/.
-benchmarks/
+# and token spend, so they stay on this machine like data/. The provenance audit
+# tool is generic (no keys) and versioned so the release gate is reproducible.
+benchmarks/*
+!benchmarks/trace_audit.py
 references/uplift-plan.md
