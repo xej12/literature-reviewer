@@ -369,8 +369,8 @@ async function boot() {
     if (!location.hash) history.replaceState(null, "", "#/library");
     history.scrollRestoration = "manual";
     window.addEventListener("popstate", applyRoute);
-    // Collections start open where there is room for them.
-    if (window.matchMedia("(min-width: 701px)").matches) { $("#nav-library").setAttribute("aria-expanded", "true"); $("#library-tree").hidden = false; }
+    // Collections start collapsed; the reader opens them and the choice persists.
+    setLibraryTree(localStorage.getItem("lr-library-tree") === "open");
     await applyRoute();
   } catch (error) {
     $("#health").textContent = "连接失败";
@@ -379,13 +379,16 @@ async function boot() {
   }
 }
 
+function setLibraryTree(open) {
+  $("#nav-library").setAttribute("aria-expanded", String(open));
+  $("#library-tree").hidden = !open;
+}
 $("#nav-library").onclick = () => {
-  const button = $("#nav-library"), tree = $("#library-tree");
   const onLibrary = ["", "#", "#/", "#/library"].includes(location.hash);
-  if (!onLibrary) { button.setAttribute("aria-expanded", "true"); tree.hidden = false; go("#/library"); return; }
-  const expanded = button.getAttribute("aria-expanded") === "true";
-  button.setAttribute("aria-expanded", String(!expanded));
-  tree.hidden = expanded;
+  if (!onLibrary) { go("#/library"); return; }
+  const expanded = $("#nav-library").getAttribute("aria-expanded") === "true";
+  setLibraryTree(!expanded);
+  localStorage.setItem("lr-library-tree", expanded ? "closed" : "open");
 };
 $("#nav-cards").onclick = () => go("#/cards");
 $("#nav-memory").onclick = () => go("#/memory");

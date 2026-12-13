@@ -103,13 +103,19 @@ function memoryLayer(id, label, hint, body) {
 }
 
 function memoryCardHtml(card) {
+  const pageOf = id => Number(String(id).slice(1, 5)) || 0;
   const doc = ['question', 'methods', 'findings', 'limitations'].map(field => {
     const value = card.document[field];
     if (!value) return '';
-    const trace = value.sourceIds?.length
-      ? value.sourceIds.map(id => `<button class="memory-trace" data-trace-paper="${escapeHtml(card.paper)}" data-trace-chunk="${escapeHtml(id)}">回到原文</button>`).join('')
+    const ids = value.sourceIds || [];
+    const pages = [...new Set(ids.map(pageOf))].sort((a, b) => a - b);
+    // One compact control per field; the full per-chunk list expands on demand so
+    // the card stays readable without losing any traceable source.
+    const trace = ids.length
+      ? `<button class="memory-trace-toggle" data-trace-toggle aria-expanded="false">原文依据 · ${ids.length} 处${pages.length ? `（第 ${pages.join('、')} 页）` : ''}</button>
+         <span class="memory-doc-sources" hidden>${ids.map(id => `<button class="memory-trace" data-trace-paper="${escapeHtml(card.paper)}" data-trace-chunk="${escapeHtml(id)}">第 ${pageOf(id)} 页</button>`).join('')}</span>`
       : (value.partial ? '<span class="memory-partial">仅论文级</span>' : '');
-    return `<div><dt>${MEMORY_DOC_LABELS[field]}</dt><dd>${escapeHtml(value.text)} ${trace}</dd></div>`;
+    return `<div><dt>${MEMORY_DOC_LABELS[field]}</dt><dd><p class="memory-doc-text">${escapeHtml(value.text)}</p>${trace}</dd></div>`;
   }).join('');
   return `<article class="memory-card ${card.completeness}${card.stale ? ' stale' : ''}">
     <header><span class="memory-card-type">${escapeHtml(card.type || '论文')}</span><h4>${escapeHtml(card.title)}</h4>
@@ -503,6 +509,13 @@ $('#memory-workspace').addEventListener('click', event => {
   const href = button.getAttribute('href');
   if (href?.startsWith('#/')) { event.preventDefault(); go(href); return; }
   if (button.dataset.memoryView) { memory.view = button.dataset.memoryView; memoryApplyView(); return; }
+  if (button.dataset.traceToggle !== undefined) {
+    const box = button.nextElementSibling;
+    const open = box.hidden;
+    box.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+    return;
+  }
   if (button.dataset.tracePaper) { memoryTrace(button.dataset.tracePaper, button.dataset.traceChunk); return; }
   if (button.dataset.synthesisOpen) { memorySynthesisPanel(button.dataset.synthesisOpen); return; }
   if (button.dataset.synthesisGenerate !== undefined) { memoryGenerateSynthesis(); return; }
